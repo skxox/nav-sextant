@@ -500,6 +500,7 @@ export interface StrategySettings {
   ic_min_samples?: number
   whipsaw_cooldown_days?: number
   min_trade_change?: number
+  data_guard_nav_lag?: number
 }
 
 export interface SchedulerSettings {

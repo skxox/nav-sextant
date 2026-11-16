@@ -15,7 +15,7 @@ const strategy = reactive({
   max_pos: 0.3, max_dd: 0.15, cash: 0.1,
   momentum_windows: '5, 20, 60', momentum_weights: '0.2, 0.3, 0.5', val_window: 750,
   ic_enabled: false, ic_min_samples: 30,
-  whipsaw_days: 3, min_trade: 0.05,
+  whipsaw_days: 3, min_trade: 0.05, data_guard_lag: 4,
 })
 const debate = reactive({ rounds: 2, consensus_early_stop: true })
 const scheduler = reactive({ enabled: false, run_at: '18:00', weekdays_only: true, backup_keep_days: 30 })
@@ -51,6 +51,7 @@ function fill(b: SettingsBundle): void {
     ic_min_samples: b.settings.ic_min_samples ?? 30,
     whipsaw_days: b.settings.whipsaw_cooldown_days ?? 3,
     min_trade: b.settings.min_trade_change ?? 0.05,
+    data_guard_lag: b.settings.data_guard_nav_lag ?? 4,
   })
   Object.assign(debate, b.debate)
   Object.assign(scheduler, b.scheduler)
@@ -98,6 +99,7 @@ function strategyPatch(): Record<string, unknown> | null {
     ic_min_samples: Math.round(strategy.ic_min_samples),
     whipsaw_cooldown_days: Math.round(strategy.whipsaw_days),
     min_trade_change: strategy.min_trade,
+    data_guard_nav_lag: Math.round(strategy.data_guard_lag),
   }
 }
 const saveStrategy = (): Promise<void> => {
@@ -241,6 +243,11 @@ onMounted(load)
             <el-tag size="small" type="info" effect="plain" style="margin-left: 4px">?</el-tag>
           </el-tooltip></label>
           <el-input-number v-model="strategy.min_trade" :min="0" :max="0.5" :step="0.01" :precision="2" style="width: 100%" /></div>
+        <div class="field"><label>数据守门·净值滞后容忍（交易日）
+          <el-tooltip placement="top" content="数据质量守门：最新净值滞后超过 N 个交易日（按交易日计，长假期不误报）或样本不足 30 条时，压制为「数据不足 HOLD」并维持现仓位——数据源中断时宁可不出信号。持仓报告过期仅提示不压制。0 = 关闭压制。">
+            <el-tag size="small" type="info" effect="plain" style="margin-left: 4px">?</el-tag>
+          </el-tooltip></label>
+          <el-input-number v-model="strategy.data_guard_lag" :min="0" :max="30" :step="1" style="width: 100%" /></div>
       </div>
       <div class="row-actions">
         <span class="text-muted" style="font-size: 12px">

@@ -10,6 +10,10 @@ const store = usePanelStore()
 const expanded = computed(() => props.signal.fund_code === store.selectedFund)
 const scoreClass = computed(() => (props.signal.composite_score >= 0 ? 'text-pos' : 'text-neg'))
 const actionable = computed(() => props.signal.action !== 'HOLD')
+// 守卫/编排层的决策理由（Agent 摘要已单列，这里只显示 [xxx] 标记行）
+const guardReasons = computed(() =>
+  (props.signal.reasons ?? []).filter((r: string) =>
+    /^\[(whipsaw|min_trade|data_guard|orchestrator|ic)\]/.test(r)))
 </script>
 
 <template>
@@ -59,6 +63,7 @@ const actionable = computed(() => props.signal.action !== 'HOLD')
     </div>
     <el-collapse-transition>
       <div v-if="expanded" class="detail">
+        <div v-for="(r, i) in guardReasons" :key="'g' + i" class="guard-line">{{ r }}</div>
         <div v-for="(a, name) in signal.agents" :key="'d' + name" class="agent-line">
           <b>{{ AGENT_LABELS[name as AgentName] }}：</b>{{ a.summary }}
         </div>
@@ -97,6 +102,7 @@ const actionable = computed(() => props.signal.action !== 'HOLD')
 .exec-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .exec-detail { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.8; }
+.guard-line { color: var(--warn); }
 .debate { margin-top: 6px; border-top: 1px dashed var(--border); padding-top: 6px; }
 .round { margin-top: 6px; padding-left: 8px; border-left: 2px solid var(--border); }
 .round-title { font-size: 11px; margin-bottom: 2px; }

@@ -176,7 +176,7 @@ def test_pipeline_end_to_end_suppresses_whipsaw(tmp_path, app_config):
 
     app_config.llm.debate_enabled = False  # 离线：禁辩论层
     db = Database(app_config.db_path)
-    days = _days("2026-06-01", 10)
+    days = _days("2026-06-01", 35)
     db.upsert_nav([("110022", d, 1.0 + i * 1e-4, 1.0 + i * 1e-4) for i, d in enumerate(days)])
     _seed_signal(db, "110022", days[-2], "BUY", target=0.3)  # 昨日 BUY
     _seed_position(db, "110022", 0.0)  # 实际空仓：min_trade 直通（|0.3-0|=0.3），聚焦 whipsaw
@@ -337,7 +337,7 @@ def test_pipeline_suppresses_small_trade(tmp_path, app_config):
     from backend.db import Database
 
     db = Database(app_config.db_path)
-    days = _days("2026-06-01", 10)
+    days = _days("2026-06-01", 35)
     db.upsert_nav([("110022", d, 1.0 + i * 1e-4, 1.0 + i * 1e-4) for i, d in enumerate(days)])
     _seed_position(db, "110022", 0.29)
 
@@ -355,7 +355,7 @@ def test_risk_veto_not_undone_by_min_trade(tmp_path, app_config):
     from backend.db import Database
 
     db = Database(app_config.db_path)
-    days = _days("2026-06-01", 10)
+    days = _days("2026-06-01", 35)
     db.upsert_nav([("110022", d, 1.0 + i * 1e-4, 1.0 + i * 1e-4) for i, d in enumerate(days)])
     _seed_position(db, "110022", 0.95)  # 现金缓冲 0.10 → 0.95 触发拦截
 
@@ -365,3 +365,134 @@ def test_risk_veto_not_undone_by_min_trade(tmp_path, app_config):
     assert not sig.risk_passed                    # 风控拦截生效
     assert sig.target_position == 0.0             # min_trade 未把仓位弹回 0.95
     assert not any(r.startswith("[min_trade]") for r in sig.reasons)
+
+
+# ---------- 数据质量守门（data_guard）----------
+
+from backend.engine.guards import data_guard  # noqa: E402
+
+def _td(*dates: str) -> set[str]:
+    return set(dates)
+
+# 2026-06-01(一) 起的交易日集合（跳过周末）
+DAYS = ["2026-06-0%d" % d for d in range(1, 6)] + ["2026-06-08", "2026-06-09"]
+
+
+def _seed_navs(db, code, days, start=1.0):
+    db.upsert_nav([(code, d, start + i * 1e-4, start + i * 1e-4)
+                   for i, d in enumerate(days)])
+
+
+def test_data_guard_stale_nav_suppresses(tmp_path):
+    """净值滞后超限 → 数据不足 HOLD，维持基准仓位。"""
+    db = _db(tmp_path)
+    days = _days("2026-06-01", 35)
+    _seed_navs(db, "110022", days[:30])       # 最新 days[29]，其后 5 个交易日无净值
+    _seed_position(db, "110022", 0.4)
+    a, t, rs = data_guard(db, days[34], "110022", "BUY", 0.3, [],
+                          nav_lag_days=4, trading_days=set(days))
+    assert a == "HOLD" and abs(t - 0.4) < 1e-9
+    assert any(r.startswith("[data_guard]") and "滞后" in r for r in rs)
+
+
+def test_data_guard_lag_boundary_passes(tmp_path):
+    """滞后恰好等于容忍值 → 放行（严格大于才压制）。"""
+    db = _db(tmp_path)
+    days = _days("2026-06-01", 35)
+    _seed_navs(db, "110022", days[:33])       # 最新 days[32] → 差 2 个交易日
+    a, _, rs = data_guard(db, days[34], "110022", "BUY", 0.3, [],
+                          nav_lag_days=2, trading_days=set(days))
+    assert a == "BUY" and not any(r.startswith("[data_guard]") and "滞后" in r for r in rs)
+
+
+def test_data_guard_holiday_no_false_positive(tmp_path):
+    """长假期（中间 4 个原交易日无交易）不算滞后——按交易日计。"""
+    db = _db(tmp_path)
+    days = _days("2026-06-01", 35)
+    _seed_navs(db, "110022", days[:30])       # 最新 days[29]
+    # 假期：days[30..33] 从交易日历中移除，days[34] 复市
+    calendar = set(days[:30]) | {days[34]}
+    a, _, _ = data_guard(db, days[34], "110022", "BUY", 0.3, [],
+                         nav_lag_days=2, trading_days=calendar)
+    assert a == "BUY"                          # 交易日差仅 1，自然日差 7
+
+
+def test_data_guard_insufficient_samples(tmp_path):
+    db = _db(tmp_path)
+    _seed_navs(db, "110022", DAYS[:5])        # 5 < 30（DAYS 仅用于日历）
+    a, t, rs = data_guard(db, "2026-06-08", "110022", "SELL", 0.2, [],
+                          nav_lag_days=4, trading_days=_td(*DAYS))
+    assert a == "HOLD" and t == 0.0           # 无基准 → 0 仓位
+    assert any("样本不足" in r for r in rs)
+
+
+def test_data_guard_disabled_passthrough(tmp_path):
+    """nav_lag_days=0 关闭压制；持仓提示不受开关影响。"""
+    db = _db(tmp_path)
+    _seed_navs(db, "110022", DAYS[:3])
+    a, _, rs = data_guard(db, "2026-06-20", "110022", "BUY", 0.3, [],
+                          nav_lag_days=0, trading_days=_td(*DAYS))
+    assert a == "BUY"
+    assert any("无持仓数据" in r for r in rs)
+
+
+def test_data_guard_hold_action_passthrough(tmp_path):
+    db = _db(tmp_path)
+    _seed_navs(db, "110022", DAYS)
+    a, t, _ = data_guard(db, "2026-06-20", "110022", "HOLD", 0.0, [],
+                         nav_lag_days=4, trading_days=_td(*DAYS))
+    assert a == "HOLD" and t == 0.0
+
+
+def test_data_guard_stale_holdings_warns_only(tmp_path):
+    """持仓报告过期 → 提示但不压制（持仓只影响 T-1 估算）。"""
+    db = _db(tmp_path)
+    days = _days("2026-06-01", 35)
+    _seed_navs(db, "110022", days)
+    db.executemany_safe(
+        "INSERT OR REPLACE INTO fund_holdings (fund_code, report_date, stock_code, weight) VALUES (?,?,?,?)",
+        [("110022", "2025-12-31", "600519", 0.1)])  # >130 天前
+    a, _, rs = data_guard(db, days[34], "110022", "BUY", 0.3, [],
+                          nav_lag_days=4, trading_days=set(days))
+    assert a == "BUY"
+    assert any(r.startswith("[data_guard]") and "持仓数据已过期" in r for r in rs)
+
+
+def test_data_guard_fresh_holdings_no_warning(tmp_path):
+    db = _db(tmp_path)
+    days = _days("2026-06-01", 35)
+    _seed_navs(db, "110022", days)
+    db.executemany_safe(
+        "INSERT OR REPLACE INTO fund_holdings (fund_code, report_date, stock_code, weight) VALUES (?,?,?,?)",
+        [("110022", "2026-04-30", "600519", 0.1)])  # 未过期
+    _, _, rs = data_guard(db, days[34], "110022", "HOLD", 0.0, [],
+                          nav_lag_days=4, trading_days=set(days))
+    assert not any("持仓" in r for r in rs)
+
+
+def test_data_guard_baseline_falls_back_to_last_signal(tmp_path):
+    """无 fund_position 时回落上次信号仓位作维持基准。"""
+    db = _db(tmp_path)
+    _seed_navs(db, "110022", DAYS[:3])
+    _seed_signal(db, "110022", DAYS[0], "BUY", target=0.25)
+    a, t, _ = data_guard(db, "2026-06-20", "110022", "BUY", 0.3, [],
+                         nav_lag_days=4, trading_days=_td(*DAYS))
+    assert a == "HOLD" and abs(t - 0.25) < 1e-9
+
+
+def test_pipeline_data_guard_end_to_end(tmp_path, app_config, monkeypatch):
+    """端到端：净值源中断（最新净值远落后信号日）→ 入库 HOLD 带 [data_guard]。"""
+    import backend.collectors.trading_calendar as cal
+    days = _days("2026-06-01", 35)
+    db = Database(app_config.db_path)
+    _seed_navs(db, "110022", days[:30])          # 最新 30 天前，源中断
+    _seed_position(db, "110022", 0.5)
+    monkeypatch.setattr(cal, "trade_dates", lambda: set(days))
+    app_config.llm.debate_enabled = False
+
+    pipe = _stub_pipeline(app_config, db)
+    sig = pipe.analyze_fund(app_config.funds[0], trade_date=days[-1], news=[])
+
+    assert sig.composite_score >= app_config.settings.thresholds.buy  # 原始为 BUY
+    assert sig.action == "HOLD" and abs(sig.target_position - 0.5) < 1e-9
+    assert any(r.startswith("[data_guard]") and "滞后" in r for r in sig.reasons)

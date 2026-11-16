@@ -1,24 +1,109 @@
-"""信号抖动抑制（whipsaw guard）：跨日翻烙饼防护。
+"""末端信号守卫集：数据质量守门 / 抖动抑制 / 最小交易幅度。
 
-规则（冷却期模式，ROADMAP A 组）：反向信号在上次反向信号的 N 个交易日内
-被压制为 HOLD，并维持上一信号的目标仓位——阈值附近来回穿越是合成信号的
-固有噪声，冷却期以牺牲反应速度换申赎磨损下降。
+执行顺序（pipeline 风控通过后）：data_guard → min_trade_guard →
+whipsaw_guard——原料不新鲜时压制的优先级高于费率磨损优化。
 
-考察印证：llm-quant 亦未解决，实盘正被 whipsaw 拖累（回测 Sharpe 2.2 vs
-实盘落后基准 6%）；场外基金 T+1 申赎费率高的场景下磨损更重。
-
-不受影响的情形：同向信号、HOLD、距上次反向信号超过 N 个交易日、
-该基金无历史非 HOLD 信号、cooldown_days = 0（功能关闭）。
-
-间隔 = 上次信号日与今日之间的交易日数（不含上次信号日、含今日）：按该
-基金净值序列计数；今日净值尚未入库（T+1 发布的常态）时补 1；该基金在
-上次信号日后完全没有净值数据时退化为自然日数。
+- whipsaw_guard：冷却期内反向信号压制（ROADMAP A 组）
+- min_trade_guard：调仓幅度低于阈值压制（ROADMAP A 组）
+- data_guard：净值缺失/滞后超限压制为「数据不足 HOLD」、持仓过期提示
+  （ROADMAP D 组）——决策的原料把关，宁可不出信号不出错信号
 """
+
 from __future__ import annotations
 
 from datetime import date
 
 from ..db import Database
+
+NAV_MIN_POINTS = 30        # 净值最少样本数（风险面 Agent 的评估下限）
+HOLDINGS_MAX_AGE_DAYS = 130  # 持仓报告过期阈值（季报 + 缓冲）
+
+
+def _baseline(db: Database, fund_code: str, trade_date: str) -> tuple[float | None, str]:
+    """压制为 HOLD 时的维持仓位基准：实际持仓 → 上次信号仓位 → 无。"""
+    pos_row = db.query(
+        "SELECT position FROM fund_position WHERE fund_code=?", (fund_code,))
+    if pos_row and pos_row[0]["position"] is not None:
+        return float(pos_row[0]["position"]), "实际持仓"
+    last = db.query(
+        """SELECT target_position FROM signals
+           WHERE fund_code=? AND trade_date < ? ORDER BY trade_date DESC LIMIT 1""",
+        (fund_code, trade_date))
+    if last and last[0]["target_position"] is not None:
+        return float(last[0]["target_position"]), "上次信号仓位"
+    return None, ""
+
+
+def _trading_day_gap(trading_days: set[str] | None, latest: str, trade_date: str) -> int:
+    """(latest, trade_date] 内的交易日数——按交易日而非自然日计，
+    长假期（春节 8 天）不会把正常数据误判为中断。"""
+    if latest == trade_date:
+        return 0
+    if trading_days is None:
+        from ..collectors.trading_calendar import trade_dates
+        trading_days = trade_dates()
+    return sum(1 for i in range((date.fromisoformat(trade_date)
+                                 - date.fromisoformat(latest)).days)
+               if (d := date.fromordinal(date.fromisoformat(latest).toordinal() + i + 1)
+                   ).isoformat() in trading_days)
+
+
+def data_guard(db: Database, trade_date: str, fund_code: str,
+               action: str, target_position: float, reasons: list[str],
+               nav_lag_days: int, trading_days: set[str] | None = None
+               ) -> tuple[str, float, list[str]]:
+    """数据质量守门（ROADMAP D 组）：原料不新鲜 → 「数据不足 HOLD」。
+
+    - 净值样本 < NAV_MIN_POINTS 或滞后超 nav_lag_days 个交易日 → 压制
+      HOLD 并维持基准仓位（数据源中断时宁可不出信号）
+    - 持仓报告过期 / 缺失 → 仅追加 [data_guard] 提示不压制（持仓只影响
+      T-1 估算精度，动量/估值因子不依赖）
+    - nav_lag_days = 0 关闭压制（持仓提示不受开关影响）
+    """
+    reasons = list(reasons)
+
+    h = db.query(
+        "SELECT MAX(report_date) AS mx FROM fund_holdings WHERE fund_code=?", (fund_code,))
+    if h and h[0]["mx"]:
+        age = (date.fromisoformat(trade_date) - date.fromisoformat(h[0]["mx"])).days
+        if age > HOLDINGS_MAX_AGE_DAYS:
+            reasons.append(f"[data_guard] 持仓数据已过期 {age} 天（最新报告 "
+                           f"{h[0]['mx']}），T-1 估算精度受限")
+    else:
+        reasons.append("[data_guard] 无持仓数据，T-1 估算不可用（不影响动量/估值因子）")
+
+    if nav_lag_days <= 0 or action not in ("BUY", "SELL"):
+        return action, target_position, reasons
+
+    row = db.query(
+        """SELECT MAX(trade_date) AS mx, COUNT(*) AS n FROM fund_nav
+           WHERE fund_code=? AND nav IS NOT NULL""", (fund_code,))[0]
+    basis, _ = _baseline(db, fund_code, trade_date)
+    hold_target = basis if basis is not None else 0.0
+
+    n = row["n"] or 0
+    if n < NAV_MIN_POINTS:
+        reasons.append(f"[data_guard] 净值样本不足（{n} < {NAV_MIN_POINTS}），"
+                       "无法可靠评估趋势与风险 → 数据不足 HOLD")
+        return "HOLD", hold_target, reasons
+    if row["mx"] is None:
+        reasons.append("[data_guard] 无净值数据 → 数据不足 HOLD")
+        return "HOLD", hold_target, reasons
+    lag = _trading_day_gap(trading_days, row["mx"], trade_date)
+    if lag > nav_lag_days:
+        reasons.append(f"[data_guard] 净值滞后 {lag} 个交易日（最新 {row['mx']}，"
+                       f"容忍 {nav_lag_days}），数据源疑似中断 → 数据不足 HOLD")
+        return "HOLD", hold_target, reasons
+    return action, target_position, reasons
+
+
+# ---------- 抖动抑制（whipsaw guard）----------
+# 冷却期模式：反向信号在上次反向信号的 N 个交易日内压制为 HOLD 并维持
+# 原仓位——阈值附近来回穿越是合成信号的固有噪声，冷却期以牺牲反应速度
+# 换申赎磨损下降。考察印证：llm-quant 实盘正被 whipsaw 拖累（回测 Sharpe
+# 2.2 vs 实盘落后基准 6%）；场外基金 T+1 申赎费率高的场景下磨损更重。
+# 间隔 = (上次信号日, 今日] 内的净值天数；今日净值未入库（T+1 发布常态）
+# 时补 1；上次信号日后无净值数据时退化为自然日数。
 
 
 def whipsaw_guard(db: Database, trade_date: str, fund_code: str,
@@ -85,20 +170,9 @@ def min_trade_guard(db: Database, trade_date: str, fund_code: str,
     if min_change <= 0 or action not in ("BUY", "SELL"):
         return action, target_position, reasons
 
-    pos_row = db.query(
-        "SELECT position FROM fund_position WHERE fund_code=?", (fund_code,))
-    if pos_row and pos_row[0]["position"] is not None:
-        current, basis = float(pos_row[0]["position"]), "实际持仓"
-    else:
-        last = db.query(
-            """SELECT target_position FROM signals
-               WHERE fund_code=? AND trade_date < ?
-               ORDER BY trade_date DESC LIMIT 1""",
-            (fund_code, trade_date))
-        if last and last[0]["target_position"] is not None:
-            current, basis = float(last[0]["target_position"]), "上次信号仓位"
-        else:
-            return action, target_position, reasons  # 无基准：不压制
+    current, basis = _baseline(db, fund_code, trade_date)
+    if current is None:
+        return action, target_position, reasons  # 无基准：不压制
 
     delta = abs(target_position - current)
     if delta >= min_change - 1e-9:  # 容差：浮点表示下 0.30-0.25 略小于 0.05
