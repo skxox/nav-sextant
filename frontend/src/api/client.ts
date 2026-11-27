@@ -22,6 +22,8 @@ import type {
   RuntimeStatus,
   SlippageReport,
   TodoResponse,
+  AccountReport,
+  DividendCreateBody,
   SettingsBundle,
   SettingsSection,
   Signal,
@@ -173,6 +175,12 @@ export const api = {
   },
   async recordExecution(body: ExecutionCreateBody): Promise<ExecutionRecord> {
     return (await http.post<ExecutionRecord>('/executions', body)).data
+  },
+  async account(): Promise<AccountReport> {
+    return (await http.get<AccountReport>('/account')).data
+  },
+  async addDividend(body: DividendCreateBody): Promise<{ ok: boolean; id: number }> {
+    return (await http.post('/dividends', body)).data
   },
   async deleteExecution(id: number): Promise<void> {
     await http.delete(`/executions/${id}`)

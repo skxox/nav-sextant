@@ -160,6 +160,7 @@ class ExecutionCreate(BaseModel):
     action: str                       # BUY / SELL / SKIP
     signal_date: str | None = None    # 关联信号；空 = 非信号驱动的人工操作
     amount: float | None = None       # 金额（元）
+    fee: float = 0.0                  # 手续费（元），账户核算用
     note: str = ""
 
 
@@ -169,7 +170,7 @@ def create_execution(body: ExecutionCreate):
     try:
         return record_execution(db, body.fund_code, body.exec_date, body.action,
                                 signal_date=body.signal_date, amount=body.amount,
-                                note=body.note)
+                                note=body.note, fee=body.fee)
     except ExecutionError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -179,6 +180,44 @@ def delete_execution(exec_id: int):
     cur = db.execute("DELETE FROM executions WHERE id=?", (exec_id,))
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="记录不存在")
+    return {"ok": True}
+
+
+# ---------- 账户核算 ----------
+@app.get("/api/account")
+def account_report():
+    """交易流水 → 精确持仓成本、已实现/浮动盈亏、XIRR 与申赎行为归因。"""
+    from ..engine.account import account_report as _report
+    cfg = get_cfg()
+    return _report(db, {f.code: f.name for f in cfg.funds})
+
+
+class DividendCreate(BaseModel):
+    fund_code: str
+    event_date: str
+    type: str                        # cash（现金分红）/ reinvest（红利再投）
+    cash_amount: float = 0.0
+    shares: float = 0.0
+    nav: float | None = None
+    note: str = ""
+
+
+@app.post("/api/dividends")
+def create_dividend(body: DividendCreate):
+    from ..engine.account import DividendError, record_dividend
+    try:
+        return {"ok": True, "id": record_dividend(
+            db, body.fund_code, body.event_date, body.type, body.cash_amount,
+            body.shares, body.nav, body.note)}
+    except DividendError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/dividends/{event_id}")
+def remove_dividend(event_id: int):
+    from ..engine.account import delete_dividend
+    if not delete_dividend(db, event_id):
+        raise HTTPException(status_code=404, detail="分红事件不存在")
     return {"ok": True}
 
 

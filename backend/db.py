@@ -89,9 +89,23 @@ CREATE TABLE IF NOT EXISTS executions (
     action TEXT NOT NULL,             -- BUY / SELL / SKIP（决定不执行）
     amount REAL,                      -- 金额（元）
     nav REAL,                         -- 成交净值（人工确认时填；缺省按 exec_date 回查 fund_nav）
+    fee REAL DEFAULT 0,               -- 手续费（元）：申购外扣 (amount-fee)/nav 得份额；赎回从金额扣
     note TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now', 'localtime')),
     UNIQUE(fund_code, signal_date)    -- 每条信号最多一条处置记录（可改写）；人工操作不受限
+);
+
+-- 分红事件：现金分红（份额不变、成本回冲）与红利再投（份额增加、无现金流出）。
+CREATE TABLE IF NOT EXISTS fund_dividends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fund_code TEXT NOT NULL,
+    event_date TEXT NOT NULL,
+    type TEXT NOT NULL,               -- cash（现金分红）/ reinvest（红利再投）
+    cash_amount REAL DEFAULT 0,       -- 现金分红到账金额（元）
+    shares REAL DEFAULT 0,            -- 再投新增份额
+    nav REAL,                         -- 分红日净值（再投价）
+    note TEXT DEFAULT '',
+    UNIQUE(fund_code, event_date, type)
 );
 
 CREATE TABLE IF NOT EXISTS agent_logs (
@@ -174,6 +188,9 @@ class Database:
         log_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(agent_logs)").fetchall()}
         if "data_quality" not in log_cols:
             self.conn.execute("ALTER TABLE agent_logs ADD COLUMN data_quality REAL")
+        exec_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(executions)").fetchall()}
+        if exec_cols and "fee" not in exec_cols:
+            self.conn.execute("ALTER TABLE executions ADD COLUMN fee REAL DEFAULT 0")
         self.conn.commit()
 
     # ---- 写入 ----

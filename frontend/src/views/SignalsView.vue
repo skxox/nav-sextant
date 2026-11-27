@@ -38,7 +38,7 @@ const dialog = reactive({
   visible: false, saving: false,
   mode: 'exec' as 'exec' | 'skip',
   signal: null as Signal | null,
-  execDate: '', amount: undefined as number | undefined, note: '',
+  execDate: '', amount: undefined as number | undefined, fee: 0 as number, note: '',
 })
 
 function openRecord(code: string, mode: 'exec' | 'skip'): void {
@@ -49,6 +49,7 @@ function openRecord(code: string, mode: 'exec' | 'skip'): void {
   dialog.mode = mode
   dialog.execDate = existing?.exec_date ?? new Date().toISOString().slice(0, 10)
   dialog.amount = existing?.amount ?? undefined
+  dialog.fee = existing?.fee ?? 0
   dialog.note = existing?.note ?? ''
   dialog.visible = true
 }
@@ -66,6 +67,7 @@ async function saveExec(): Promise<void> {
       exec_date: dialog.execDate,
       action: dialog.mode === 'skip' ? 'SKIP' : dialog.signal.action as 'BUY' | 'SELL',
       amount: dialog.mode === 'skip' ? undefined : dialog.amount,
+      fee: dialog.mode === 'skip' ? undefined : dialog.fee || undefined,
       note: dialog.note,
     })
     ElMessage.success(dialog.mode === 'skip' ? '已记录跳过' : '已记录执行')
@@ -138,13 +140,16 @@ onMounted(loadExecutions)
           <el-form-item label="金额（元）">
             <el-input-number v-model="dialog.amount" :min="0" :step="1000" style="width: 100%" placeholder="选填" />
           </el-form-item>
+          <el-form-item label="手续费（元）">
+            <el-input-number v-model="dialog.fee" :min="0" :step="10" style="width: 100%" placeholder="0" />
+          </el-form-item>
         </template>
         <el-form-item :label="dialog.mode === 'skip' ? '原因' : '备注'">
           <el-input v-model="dialog.note" :placeholder="dialog.mode === 'skip' ? '为何不执行这条信号' : '选填'" />
         </el-form-item>
         <el-form-item v-if="dialog.mode === 'exec'">
           <span class="text-muted" style="font-size: 12px; line-height: 1.6">
-            成交净值按执行日官方净值自动回查（T+1 晚间公布后自动确认），无需手填
+            成交净值按执行日官方净值自动回查（T+1 晚间公布后自动确认）；手续费用于账户精确核算（申购外扣份额、赎回扣到账金额），选填
           </span>
         </el-form-item>
       </el-form>

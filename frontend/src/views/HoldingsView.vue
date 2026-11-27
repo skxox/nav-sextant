@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { api } from '@/api/client'
 import { usePanelStore } from '@/stores/panel'
 import { useChart } from '@/composables/useChart'
@@ -10,7 +11,7 @@ import ProfitChart from '@/components/ProfitChart.vue'
 import SectorChart from '@/components/SectorChart.vue'
 import PositionManager from '@/components/PositionManager.vue'
 import LedgerPanel from '@/components/LedgerPanel.vue'
-import type { FundCode, HoldingItem, PenetrateInfo } from '@/api/types'
+import type { AccountReport, FundCode, HoldingItem, PenetrateInfo } from '@/api/types'
 import type { EChartsOption } from 'echarts'
 
 type ChartTab = 'nav' | 'kline' | 'performance' | 'profit' | 'sector'
@@ -90,6 +91,51 @@ function onLedgerChanged(): void {
   void store.loadAll()
   // 持仓变动后让收益曲线重新拉数（用 key 触发重挂载，避免依赖 tab 抖动）
   profitVersion.value += 1
+}
+
+// ---------- 账户核算（流水精确核算）----------
+const account = ref<AccountReport | null>(null)
+const accFund = ref<string>('')
+
+async function loadAccount(): Promise<void> {
+  account.value = await api.account().catch(() => null)
+  if (account.value?.funds.length && !accFund.value) accFund.value = account.value.funds[0].fund_code
+}
+loadAccount()
+
+const accCurrent = computed(() =>
+  account.value?.funds.find((f) => f.fund_code === accFund.value) ?? null)
+
+const fmtY = (v: number | null | undefined): string =>
+  v == null ? '—' : '¥' + Math.round(v).toLocaleString('zh-CN')
+
+const divDialog = reactive({
+  visible: false, saving: false, fundCode: '',
+  date: new Date().toISOString().slice(0, 10),
+  type: 'cash' as 'cash' | 'reinvest',
+  cash: 100, shares: undefined as number | undefined, nav: undefined as number | undefined, note: '',
+})
+
+function openDividend(): void {
+  divDialog.fundCode = accFund.value || store.funds[0]?.code || ''
+  divDialog.visible = true
+}
+
+async function saveDividend(): Promise<void> {
+  divDialog.saving = true
+  try {
+    await api.addDividend({
+      fund_code: divDialog.fundCode, event_date: divDialog.date, type: divDialog.type,
+      cash_amount: divDialog.type === 'cash' ? divDialog.cash : 0,
+      shares: divDialog.type === 'reinvest' ? (divDialog.shares ?? 0) : 0,
+      nav: divDialog.nav, note: divDialog.note,
+    })
+    ElMessage.success('分红已登记，核算已更新')
+    divDialog.visible = false
+    await loadAccount()
+  } finally {
+    divDialog.saving = false
+  }
 }
 
 watch(() => store.selectedFund, (c) => { if (c) void loadPenetrate(c) })
@@ -184,6 +230,116 @@ onMounted(() => {
         <template #header><div class="card-title">持仓维护（风控现金缓冲依据）</div></template>
         <PositionManager @changed="onLedgerChanged" />
       </el-card>
+
+      <el-card shadow="never">
+        <template #header>
+          <div class="card-title">
+            账户核算（交易流水精确核算）
+            <el-button size="small" type="primary" plain @click="openDividend">记分红</el-button>
+          </div>
+        </template>
+        <div v-if="!account?.has_flow" class="text-muted" style="font-size: 12px; line-height: 1.7">
+          暂无交易流水——在「每日信号」页记录执行（含手续费）后，这里自动核算摊薄成本、
+          已实现/浮动盈亏与金额加权收益率（XIRR）。
+        </div>
+        <template v-else>
+          <div class="acc-totals">
+            <span>市值 <b>{{ fmtY(account.totals.market_value) }}</b></span>
+            <span>总收益 <b :class="account.totals.total_pnl >= 0 ? 'text-pos' : 'text-neg'">{{ fmtY(account.totals.total_pnl) }}</b></span>
+            <span>已实现 <b :class="account.totals.realized_pnl >= 0 ? 'text-pos' : 'text-neg'">{{ fmtY(account.totals.realized_pnl) }}</b></span>
+            <span>浮动 <b :class="account.totals.unrealized_pnl >= 0 ? 'text-pos' : 'text-neg'">{{ fmtY(account.totals.unrealized_pnl) }}</b></span>
+            <span>分红 <b>{{ fmtY(account.totals.dividends_cash) }}</b></span>
+            <span>费用 <b class="text-neg">{{ fmtY(account.totals.fees_paid) }}</b></span>
+            <span>XIRR <b>{{ account.totals.xirr === null ? '—' : (account.totals.xirr * 100).toFixed(1) + '%' }}</b></span>
+          </div>
+          <el-table :data="account.funds" size="small" stripe style="margin-top: 10px">
+            <el-table-column label="基金" min-width="110">
+              <template #default="{ row }">
+                <a class="acc-link" @click="accFund = row.fund_code; store.selectedFund = row.fund_code">{{ row.fund_name }}</a>
+              </template>
+            </el-table-column>
+            <el-table-column label="份额" width="86" align="right">
+              <template #default="{ row }">{{ row.shares.toLocaleString() }}<el-tooltip v-if="row.shares_drift !== null && row.shares_drift > 0.01" :content="`与手工录入份额差 ${(row.shares_drift * 100).toFixed(1)}%，请核对流水`" placement="top"><el-tag size="small" type="warning" effect="plain" style="margin-left: 4px">偏</el-tag></el-tooltip></template>
+            </el-table-column>
+            <el-table-column label="摊薄成本" width="90" align="right">
+              <template #default="{ row }">{{ row.avg_cost === null ? '—' : row.avg_cost.toFixed(4) }}</template>
+            </el-table-column>
+            <el-table-column label="已实现" width="86" align="right">
+              <template #default="{ row }"><span :class="row.realized_pnl >= 0 ? 'text-pos' : 'text-neg'">{{ fmtY(row.realized_pnl) }}</span></template>
+            </el-table-column>
+            <el-table-column label="浮动" width="86" align="right">
+              <template #default="{ row }"><span :class="row.unrealized_pnl >= 0 ? 'text-pos' : 'text-neg'">{{ fmtY(row.unrealized_pnl) }}</span></template>
+            </el-table-column>
+            <el-table-column label="XIRR" width="76" align="right">
+              <template #default="{ row }">{{ row.xirr === null ? '—' : (row.xirr * 100).toFixed(0) + '%' }}</template>
+            </el-table-column>
+          </el-table>
+          <template v-if="accCurrent">
+            <div class="acc-sub text-muted">交易流水 · {{ accCurrent.fund_name }}（{{ accCurrent.flow_count }} 条）</div>
+            <el-table :data="accCurrent.flows" size="small" stripe max-height="240">
+              <el-table-column prop="date" label="日期" width="96" />
+              <el-table-column prop="type" label="类型" width="80" />
+              <el-table-column label="金额" width="100" align="right">
+                <template #default="{ row }">
+                  <span :class="row.amount >= 0 ? 'text-pos' : 'text-neg'">{{ fmtY(row.amount) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="份额" width="86" align="right">
+                <template #default="{ row }">{{ row.shares ? row.shares.toLocaleString() : '—' }}</template>
+              </el-table-column>
+              <el-table-column label="净值" width="76" align="right">
+                <template #default="{ row }">{{ row.nav ?? '—' }}</template>
+              </el-table-column>
+              <el-table-column label="费" width="60" align="right">
+                <template #default="{ row }">{{ row.fee ? '¥' + row.fee : '—' }}</template>
+              </el-table-column>
+              <el-table-column prop="note" label="备注" min-width="90" show-overflow-tooltip />
+            </el-table>
+            <div class="acc-sub text-muted" v-if="accCurrent.xirr !== null && accCurrent.fund_growth_pct !== null">
+              归因：金额加权 {{ (accCurrent.xirr * 100).toFixed(1) }}%（年化） vs 基金同期涨幅 {{ accCurrent.fund_growth_pct.toFixed(1) }}%
+              （持有年化 {{ accCurrent.hold_annualized_pct === null ? '—' : accCurrent.hold_annualized_pct.toFixed(0) + '%' }}）
+              ——差值为申赎行为（择时与费率）的贡献。
+            </div>
+          </template>
+        </template>
+      </el-card>
+
+      <el-dialog v-model="divDialog.visible" title="登记分红" width="420px">
+        <el-form label-width="90px">
+          <el-form-item label="基金">
+            <el-select v-model="divDialog.fundCode" style="width: 100%">
+              <el-option v-for="f in store.funds" :key="f.code" :value="f.code" :label="f.name" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="日期">
+            <el-date-picker v-model="divDialog.date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="类型">
+            <el-radio-group v-model="divDialog.type">
+              <el-radio-button value="cash">现金分红</el-radio-button>
+              <el-radio-button value="reinvest">红利再投</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item v-if="divDialog.type === 'cash'" label="到账金额">
+            <el-input-number v-model="divDialog.cash" :min="0.01" :step="50" style="width: 100%" />
+          </el-form-item>
+          <template v-else>
+            <el-form-item label="新增份额">
+              <el-input-number v-model="divDialog.shares" :min="0.01" :step="10" style="width: 100%" />
+            </el-form-item>
+            <el-form-item label="分红日净值">
+              <el-input-number v-model="divDialog.nav" :min="0" :step="0.01" :precision="4" style="width: 100%" />
+            </el-form-item>
+          </template>
+          <el-form-item label="备注">
+            <el-input v-model="divDialog.note" placeholder="选填" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="divDialog.visible = false">取消</el-button>
+          <el-button type="primary" :loading="divDialog.saving" @click="saveDividend">保存</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
@@ -203,4 +359,8 @@ onMounted(() => {
 .holdings { display: grid; grid-template-columns: minmax(0, 1fr) 480px; gap: 16px; }
 @media (max-width: 1020px) { .holdings { grid-template-columns: 1fr; } }
 .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.acc-totals { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted);
+  b { color: var(--text); margin-left: 2px; } }
+.acc-link { cursor: pointer; &:hover { color: var(--accent); } }
+.acc-sub { font-size: 11px; margin: 10px 0 6px; }
 </style>

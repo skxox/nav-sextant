@@ -252,6 +252,7 @@ export interface ExecutionRecord {
   amount: number | null
   nav: number | null
   nav_source: 'manual' | 'nav' | null
+  fee: number | null
   shares: number | null
   status: ExecStatus
   note: string
@@ -280,6 +281,68 @@ export interface ExecutionCreateBody {
   action: ExecAction
   signal_date?: TradeDate
   amount?: number
+  fee?: number
+  note?: string
+}
+
+// ---------- 账户核算 ----------
+
+export interface AccountFlow {
+  date: TradeDate
+  type: string
+  amount: number
+  shares: number
+  nav: number | null
+  fee: number
+  note: string
+}
+
+export interface AccountFund {
+  fund_code: FundCode
+  fund_name: string
+  trade_count: number
+  shares: number
+  avg_cost: number | null
+  latest_nav: number | null
+  latest_nav_date: TradeDate | null
+  market_value: number
+  cost_total: number
+  realized_pnl: number
+  unrealized_pnl: number
+  dividends_cash: number
+  fees_paid: number
+  total_pnl: number
+  xirr: number | null
+  fund_growth_pct: number | null
+  hold_annualized_pct: number | null
+  manual_shares: number | null
+  shares_drift: number | null
+  flows: AccountFlow[]
+  flow_count: number
+}
+
+export interface AccountReport {
+  funds: AccountFund[]
+  totals: {
+    market_value: number
+    cost_total: number
+    realized_pnl: number
+    unrealized_pnl: number
+    dividends_cash: number
+    fees_paid: number
+    total_pnl: number
+    xirr: number | null
+  }
+  has_flow: boolean
+}
+
+export interface DividendCreateBody {
+  fund_code: FundCode
+  event_date: TradeDate
+  type: 'cash' | 'reinvest'
+  cash_amount?: number
+  shares?: number
+  nav?: number
   note?: string
 }
 

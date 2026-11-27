@@ -24,11 +24,13 @@ class ExecutionError(ValueError):
 
 def record_execution(db: Database, fund_code: str, exec_date: str, action: str,
                      signal_date: str | None = None, amount: float | None = None,
-                     nav: float | None = None, note: str = "") -> dict:
+                     nav: float | None = None, note: str = "", fee: float = 0.0) -> dict:
     """写入一条执行记录；同一 (fund_code, signal_date) 再次记录为改写。
 
     校验：action ∈ BUY/SELL/SKIP；日期为合法 ISO 格式；SKIP 必须关联信号
-    且不带金额；关联的 signal_date 必须真实存在；金额 > 0。
+    且不带金额；关联的 signal_date 必须真实存在；金额 > 0；手续费 ≥ 0。
+    fee 口径（账户核算用）：申购外扣——份额 = (金额−费)/净值；赎回从
+    金额中扣——到账 = 金额−费、赎回份额 = 金额/净值。
     """
     from datetime import date as _date
 
@@ -48,6 +50,10 @@ def record_execution(db: Database, fund_code: str, exec_date: str, action: str,
         raise ExecutionError("金额必须大于 0")
     if nav is not None and nav <= 0:
         raise ExecutionError("成交净值必须大于 0")
+    if fee < 0:
+        raise ExecutionError("手续费不能为负数")
+    if fee and action == "SKIP":
+        fee = 0.0  # 未执行何来手续费
 
     if signal_date:
         hit = db.query("SELECT 1 FROM signals WHERE fund_code=? AND trade_date=?",
@@ -57,9 +63,9 @@ def record_execution(db: Database, fund_code: str, exec_date: str, action: str,
 
     cur = db.execute(
         """INSERT OR REPLACE INTO executions
-           (fund_code, signal_date, exec_date, action, amount, nav, note)
-           VALUES (?,?,?,?,?,?,?)""",
-        (fund_code, signal_date, exec_date, action, amount, nav, note))
+           (fund_code, signal_date, exec_date, action, amount, nav, fee, note)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (fund_code, signal_date, exec_date, action, amount, nav, fee, note))
     row = db.query(
         """SELECT e.*, s.action AS signal_action, s.target_position AS signal_target,
                   s.composite_score AS signal_score
@@ -123,6 +129,12 @@ def _resolve(db: Database, row, fund_name: str | None = None) -> dict:
     out["nav"] = float(nav) if nav is not None else None
     out["nav_source"] = source if nav is not None else None
     amount = out["amount"]
-    out["shares"] = round(amount / nav, 2) if (amount is not None and nav) else None
+    fee = float(out.get("fee") or 0.0)
+    if amount is not None and nav:
+        # 申购外扣：(金额−费)/净值；赎回按金额/净值（费从到账金额扣）
+        gross = amount - fee if action == "BUY" else amount
+        out["shares"] = round(gross / nav, 2)
+    else:
+        out["shares"] = None
     out["status"] = "confirmed" if nav is not None else "pending"
     return out
