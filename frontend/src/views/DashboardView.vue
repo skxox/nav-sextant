@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
 import { usePanelStore } from '@/stores/panel'
 import { useChart } from '@/composables/useChart'
-import type { Overview, LedgerResponse, RuntimeStatus } from '@/api/types'
+import type { Overview, LedgerResponse, RuntimeStatus, TodoResponse } from '@/api/types'
 import type { EChartsOption } from 'echarts'
 
 const router = useRouter()
@@ -12,6 +12,7 @@ const store = usePanelStore()
 
 const overview = ref<Overview | null>(null)
 const runtime = ref<RuntimeStatus | null>(null)
+const todo = ref<TodoResponse | null>(null)
 const ledger = ref<LedgerResponse>({ rows: [], summary: { market_value: 0, daily_pnl: 0, pnl: 0, cost_total: 0, pnl_pct: null } })
 const quickCode = ref('')
 
@@ -64,6 +65,12 @@ const healthRows = computed(() => {
 
 const idxClass = (v: number): string => (v >= 0 ? 'text-pos' : 'text-neg')
 
+const fmtMoney = (v: number): string =>
+  v >= 1e4 ? `¥${(v / 1e4).toFixed(1)}万` : `¥${Math.round(v / 100) * 100}`
+
+const ageLabel = (d: number): { text: string; type: 'success' | 'warning' } =>
+  d <= 0 ? { text: '今日信号', type: 'success' } : { text: `迟到 ${d} 日`, type: 'warning' }
+
 const { el } = useChart(donutOption)
 
 async function quickRun(): Promise<void> {
@@ -74,6 +81,7 @@ async function quickRun(): Promise<void> {
 onMounted(async () => {
   api.overview().then((o) => { overview.value = o }).catch(() => {})
   api.runtime().then((r) => { runtime.value = r }).catch(() => {})
+  api.todo().then((t) => { todo.value = t }).catch(() => {})
   api.ledger().then((l) => { ledger.value = { rows: l.rows, summary: l.summary } }).catch(() => {})
   if (!store.signals.length) void store.loadAll()
 })
@@ -81,6 +89,45 @@ onMounted(async () => {
 
 <template>
   <div class="dashboard" v-loading="!overview">
+    <!-- 今日待办 -->
+    <el-card v-if="todo" shadow="never" class="todo-card">
+      <template #header>
+        <div class="card-title">
+          今日待办
+          <span class="text-muted" style="font-size: 12px; font-weight: 400">{{ todo.summary }}</span>
+          <el-button size="small" type="primary" plain style="margin-left: auto"
+                     @click="router.push('/signals')">前往处理</el-button>
+        </div>
+      </template>
+      <el-alert v-if="todo.signal_stale" type="warning" :closable="false" show-icon
+                :title="`最新信号为 ${todo.stale_lag_days} 个交易日前（${todo.signal_date}）——调度或数据可能中断`"
+                style="margin-bottom: 12px" />
+      <template v-if="todo.open.length">
+        <div v-for="o in todo.open" :key="o.item.fund_code" class="todo-row">
+          <el-tag :type="o.item.action === 'BUY' ? 'danger' : 'success'" effect="dark" size="small">
+            {{ o.item.verb_label }}
+          </el-tag>
+          <span class="todo-name">{{ o.item.fund_name }}</span>
+          <span class="todo-line">{{ o.item.action_line.trim() }}</span>
+          <span v-if="o.item.amount_est" class="text-muted">≈ {{ fmtMoney(o.item.amount_est) }}</span>
+          <el-tag :type="ageLabel(o.age_days).type" size="small" effect="plain">
+            {{ ageLabel(o.age_days).text }}
+          </el-tag>
+          <el-tooltip :content="o.item.reason" placement="top" :show-after="200">
+            <span class="todo-reason text-muted">{{ o.item.reason }}</span>
+          </el-tooltip>
+        </div>
+      </template>
+      <div v-else class="text-muted" style="padding: 4px 0">✓ 无待操作信号（最近一批均为 HOLD 或已处理）</div>
+      <div v-if="todo.pending_confirmations.length" class="todo-sub text-muted">
+        待净值确认：{{ todo.pending_confirmations.map(p => `${p.fund_name} ${p.exec_date}`).join('；') }}
+        （T+1 晚间净值发布后自动确认）
+      </div>
+      <div v-if="todo.blocked.length" class="todo-sub text-muted">
+        风控拦截（不执行）：{{ todo.blocked.map(b => b.fund_name).join('；') }}
+      </div>
+    </el-card>
+
     <!-- 指数概览 -->
     <div class="index-row">
       <div v-for="idx in overview?.indices ?? []" :key="idx.code" class="index-card">
@@ -186,6 +233,18 @@ onMounted(async () => {
 
 <style scoped lang="scss">
 .dashboard { display: flex; flex-direction: column; gap: 16px; }
+.todo-card {
+  .card-title { gap: 12px; }
+  .card-title > :first-child { margin-right: 0; }
+}
+.todo-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; font-size: 13px;
+            border-bottom: 1px dashed var(--border);
+            &:last-of-type { border-bottom: none; } }
+.todo-name { font-weight: 600; white-space: nowrap; }
+.todo-line { white-space: nowrap; }
+.todo-reason { font-size: 12px; margin-left: auto; max-width: 360px; overflow: hidden;
+               text-overflow: ellipsis; white-space: nowrap; }
+.todo-sub { margin-top: 10px; font-size: 12px; line-height: 1.7; }
 .index-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .stat-row {
   display: grid;

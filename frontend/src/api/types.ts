@@ -283,6 +283,49 @@ export interface ExecutionCreateBody {
   note?: string
 }
 
+// ---------- 今日待办 ----------
+
+export interface TodoActionItem {
+  fund_code: FundCode
+  fund_name: string
+  signal_date: TradeDate
+  action: SignalAction
+  risk_passed: boolean
+  risk_summary: string
+  verb_label: string
+  action_line: string
+  reason: string
+  actionable: boolean
+  target_position: number
+  current_position: number | null
+  delta: number | null
+  amount_est: number | null
+}
+
+export interface TodoOpenItem {
+  item: TodoActionItem
+  exec_status: ExecAction | null
+  age_days: number
+}
+
+export interface TodoDoneItem {
+  item: TodoActionItem
+  exec_status: ExecAction
+  age_days: number
+}
+
+export interface TodoResponse {
+  as_of: string
+  signal_date: TradeDate | null
+  stale_lag_days: number | null
+  signal_stale: boolean
+  open: TodoOpenItem[]
+  done: TodoDoneItem[]
+  blocked: { fund_code: FundCode; fund_name: string; action: SignalAction; risk_summary: string }[]
+  pending_confirmations: { fund_name: string; exec_date: TradeDate; action: ExecAction; amount: number | null }[]
+  summary: string
+}
+
 // ---------- 信号复盘 ----------
 
 export interface ReviewHorizonStat {

@@ -41,6 +41,21 @@ from .guards import data_guard, min_trade_guard, whipsaw_guard
 logger = logging.getLogger(__name__)
 
 
+def action_context(db: Database) -> ActionContext:
+    """推送/待办的操作参数现态：fund_position 持仓 + 组合市值（份额×最新官方净值）。"""
+    positions: dict[str, float | None] = {}
+    value = 0.0
+    for r in db.query("SELECT fund_code, position, shares FROM fund_position"):
+        positions[r["fund_code"]] = float(r["position"]) if r["position"] is not None else None
+        if r["shares"]:
+            nav = db.query(
+                "SELECT nav FROM fund_nav WHERE fund_code=? AND nav IS NOT NULL "
+                "ORDER BY trade_date DESC LIMIT 1", (r["fund_code"],))
+            if nav and nav[0]["nav"]:
+                value += float(r["shares"]) * float(nav[0]["nav"])
+    return ActionContext(positions=positions, portfolio_value=value or None)
+
+
 class Pipeline:
     def __init__(self, config: AppConfig, db: Database):
         self.config = config
@@ -264,18 +279,7 @@ class Pipeline:
 
     # ---------- 主入口 ----------
     def _action_context(self) -> ActionContext:
-        """推送 actionable 化的现态：fund_position 持仓 + 组合市值（份额×最新官方净值）。"""
-        positions: dict[str, float | None] = {}
-        value = 0.0
-        for r in self.db.query("SELECT fund_code, position, shares FROM fund_position"):
-            positions[r["fund_code"]] = float(r["position"]) if r["position"] is not None else None
-            if r["shares"]:
-                nav = self.db.query(
-                    "SELECT nav FROM fund_nav WHERE fund_code=? AND nav IS NOT NULL "
-                    "ORDER BY trade_date DESC LIMIT 1", (r["fund_code"],))
-                if nav and nav[0]["nav"]:
-                    value += float(r["shares"]) * float(nav[0]["nav"])
-        return ActionContext(positions=positions, portfolio_value=value or None)
+        return action_context(self.db)
 
 
     def run(self, force: bool = False) -> list[SignalModel]:

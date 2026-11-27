@@ -558,6 +558,14 @@ def runtime_status():
     }
 
 
+@app.get("/api/todo")
+def todo_list():
+    """今日待办：最新一批信号中未处理的操作 + 迟到标记 + 待净值确认的执行记录。"""
+    from ..engine.todo import build_todo
+    cfg = get_cfg()
+    return build_todo(db, {f.code: f.name for f in cfg.funds})
+
+
 @app.get("/api/overview")
 def overview():
     now = time.time()

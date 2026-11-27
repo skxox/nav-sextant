@@ -20,6 +20,7 @@ import type {
   PenetrateInfo,
   PipelineRunResult,
   RuntimeStatus,
+  TodoResponse,
   SettingsBundle,
   SettingsSection,
   Signal,
@@ -91,6 +92,9 @@ export const api = {
   },
   async runtime(): Promise<RuntimeStatus> {
     return (await http.get<RuntimeStatus>('/runtime')).data
+  },
+  async todo(): Promise<TodoResponse> {
+    return (await http.get<TodoResponse>('/todo')).data
   },
   async importText(text: string): Promise<ImportResult> {
     return (await http.post<ImportResult>('/import/text', { text })).data

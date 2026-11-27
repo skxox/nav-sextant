@@ -34,10 +34,35 @@ class ActionContext:
     portfolio_value: float | None = None                              # 组合总市值（元）
 
 
+@dataclass
+class ActionItem:
+    """单条信号的操作参数（推送文案与今日待办共用）。"""
+    fund_code: str
+    fund_name: str
+    signal_date: str
+    action: str                 # 原始信号 BUY/SELL（拦截信号保留原动作）
+    risk_passed: bool
+    risk_summary: str
+    verb_label: str             # 买入 / 卖出 / 拦截
+    action_line: str            # 「加仓至 30%（当前 15%…）」或「不执行：…」
+    reason: str                 # 一句话理由（与方向最一致的 Agent）
+    actionable: bool            # 可执行（BUY/SELL 且风控通过）
+    target_position: float
+    current_position: float | None
+    delta: float | None         # 目标 − 当前
+    amount_est: float | None    # |Δ| × 组合市值
+
+    def to_dict(self) -> dict:
+        return {k: (round(v, 4) if isinstance(v, float) else v)
+                for k, v in self.__dict__.items()}
+
+
 def _fmt_money(v: float) -> str:
     if v >= 1e4:
         return f"¥{v / 1e4:.1f}万"
-    return f"¥{round(v / 100) * 100:,.0f}"
+    if v >= 100:
+        return f"¥{round(v / 100) * 100:,.0f}"
+    return f"¥{v:.0f}"
 
 
 def _one_line(text: str, limit: int = 40) -> str:
@@ -73,6 +98,33 @@ def _action_line(s: SignalModel, ctx: ActionContext | None) -> str:
     return f"  {verb} {target:.0%}（当前 {pos:.0%}，变动 {delta:+.0%}{money}）"
 
 
+def build_action_items(signals: list[SignalModel],
+                       ctx: ActionContext | None = None) -> list[ActionItem]:
+    """信号列表 → 结构化操作参数（推送文案与「今日待办」共用）。
+
+    可执行的排前面，风控拦截的垫底（与推送文案排序一致）。
+    """
+    ordered = sorted(signals, key=lambda s: s.action in ("BUY", "SELL") and s.risk_passed,
+                     reverse=True)
+    items: list[ActionItem] = []
+    for s in ordered:
+        pos = ctx.positions.get(s.fund_code) if ctx else None
+        target = s.target_position
+        delta = target - pos if pos is not None else None
+        amount = (abs(delta) * ctx.portfolio_value
+                  if ctx and ctx.portfolio_value and delta and abs(delta) > 1e-9 else None)
+        verb_label = ("拦截" if not s.risk_passed
+                      else {"BUY": "买入", "SELL": "卖出"}.get(s.action, s.action))
+        items.append(ActionItem(
+            fund_code=s.fund_code, fund_name=s.fund_name, signal_date=s.trade_date,
+            action=s.action, risk_passed=s.risk_passed, risk_summary=s.risk_summary,
+            verb_label=verb_label, action_line=_action_line(s, ctx),
+            reason=_top_reason(s), actionable=s.action in ("BUY", "SELL") and s.risk_passed,
+            target_position=target, current_position=pos, delta=delta, amount_est=amount,
+        ))
+    return items
+
+
 def format_signal_text(signals: list[SignalModel], ctx: ActionContext | None = None) -> str:
     """把当日信号渲染为 actionable 文本（飞书/邮件通用）。"""
     if not signals:
@@ -80,18 +132,11 @@ def format_signal_text(signals: list[SignalModel], ctx: ActionContext | None = N
     trade_date = signals[0].trade_date
     lines = [f"nav-sextant 每日信号 {trade_date}",
              "操作指引：次日交易日 15:00 前下单，按下单日净值成交", ""]
-    # 可执行的排前面，风控拦截的垫底
-    ordered = sorted(signals, key=lambda s: s.action in ("BUY", "SELL") and s.risk_passed,
-                     reverse=True)
-    for s in ordered:
-        verb = {"BUY": "买入", "SELL": "卖出"}.get(s.action, s.action)
-        if not s.risk_passed:
-            verb = "拦截"
-        lines.append(f"▶ {verb} {s.fund_name}（{s.fund_code}）")
-        lines.append(_action_line(s, ctx))
-        reason = _top_reason(s)
-        if reason:
-            lines.append(f"  理由：{reason}")
+    for it in build_action_items(signals, ctx):
+        lines.append(f"▶ {it.verb_label} {it.fund_name}（{it.fund_code}）")
+        lines.append(it.action_line)
+        if it.reason:
+            lines.append(f"  理由：{it.reason}")
         lines.append("")
     lines.append("执行后在 Web「每日信号」页记录执行/跳过，形成决策日志")
     return "\n".join(lines)
