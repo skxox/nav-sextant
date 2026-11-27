@@ -76,7 +76,7 @@ uv run uvicorn backend.api.app:app --host 127.0.0.1 --port 8317
 30 8 * * * cd /path/to/nav-sextant && uv run python scripts/watchdog.py >> .tmp/watchdog.log 2>&1
 ```
 
-## 接口一览（36 个）
+## 接口一览（37 个）
 
 | 接口 | 说明 |
 | ---- | ---- |
@@ -85,7 +85,7 @@ uv run uvicorn backend.api.app:app --host 127.0.0.1 --port 8317
 | GET /api/signals/latest · /api/signals/history/{code} | 最新信号、历史 |
 | GET /api/agent-logs | Agent 分析日志（含辩论记录） |
 | GET/POST/DELETE /api/executions | 执行记录（决策日志）+ 执行统计 |
-| GET /api/review/signals · /shuffle · /agents · /ic | 信号复盘、打乱对照、分 Agent 记分卡、IC 调权 A/B |
+| GET /api/review/signals · /shuffle · /agents · /ic · /slippage | 信号复盘、打乱对照、分 Agent 记分卡、IC 调权 A/B、执行滑点 |
 | GET /api/nav/{code} · /api/holdings/{code} · /api/penetrate/{code} | 净值、持仓、持仓穿透估值 |
 | GET /api/estimate/{code} | 盘中实时估算 |
 | GET /api/index/kline/{code} · /api/index/history/{code} · /api/fund/performance/{code} · /api/portfolio/profit | K 线、指数/基金走势、组合收益 |

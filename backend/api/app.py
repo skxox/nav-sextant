@@ -218,6 +218,14 @@ def review_agents(fund_code: str | None = None, horizon: int | None = None):
     return agent_scorecard(db, fund_code, horizon=horizon).to_dict()
 
 
+@app.get("/api/review/slippage")
+def review_slippage(fund_code: str | None = None):
+    """执行滑点统计：人工成交净值 vs 信号日净值（方向化），含分基金与结论。"""
+    from ..engine.slippage import slippage_report
+    cfg = get_cfg()
+    return slippage_report(db, fund_code, {f.code: f.name for f in cfg.funds})
+
+
 @app.get("/api/review/ic")
 def review_ic(fund_code: str | None = None, horizon: int | None = None):
     """IC 调权 A/B 对照：确定性 Agent 走查重放，开 vs 关的信号质量差异。

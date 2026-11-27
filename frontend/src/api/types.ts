@@ -326,6 +326,43 @@ export interface TodoResponse {
   summary: string
 }
 
+// ---------- 执行滑点 ----------
+
+export interface SlipStats {
+  n: number
+  avg_slippage_pct: number | null
+  median_slippage_pct: number | null
+  adverse_rate: number | null
+  avg_lag_days: number | null
+}
+
+export interface SlippageRecord {
+  id: number
+  fund_code: FundCode
+  fund_name: string
+  signal_date: TradeDate
+  exec_date: TradeDate
+  action: 'BUY' | 'SELL'
+  amount: number | null
+  ref_nav: number
+  fill_nav: number
+  slippage_pct: number
+  lag_days: number
+}
+
+export interface SlipFundStat extends SlipStats {
+  fund_code: FundCode
+  fund_name: string
+}
+
+export interface SlippageReport {
+  stats: SlipStats
+  by_fund: SlipFundStat[]
+  records: SlippageRecord[]
+  excluded: { pending: number; manual: number; skip: number; no_ref: number }
+  verdict: string
+}
+
 // ---------- 信号复盘 ----------
 
 export interface ReviewHorizonStat {

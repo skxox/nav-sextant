@@ -8,3 +8,4 @@ frontend/dist/
 frontend/node_modules/
 *.tsbuildinfo
 .pytest_cache/
+.claude/settings.local.json

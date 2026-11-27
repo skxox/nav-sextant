@@ -20,6 +20,7 @@ import type {
   PenetrateInfo,
   PipelineRunResult,
   RuntimeStatus,
+  SlippageReport,
   TodoResponse,
   SettingsBundle,
   SettingsSection,
@@ -157,6 +158,11 @@ export const api = {
   },
   async icABTest(code?: FundCode): Promise<ICABReport> {
     return (await http.get<ICABReport>('/review/ic', {
+      params: code ? { fund_code: code } : {},
+    })).data
+  },
+  async slippage(code?: FundCode): Promise<SlippageReport> {
+    return (await http.get<SlippageReport>('/review/slippage', {
       params: code ? { fund_code: code } : {},
     })).data
   },
