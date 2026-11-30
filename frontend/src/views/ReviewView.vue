@@ -15,7 +15,7 @@ const horizons = computed(() => report.value?.horizons ?? [])
 
 // ---- 衰减曲线：柱 = 方向化平均收益，线 = 命中率 ----
 const option = ref<EChartsOption | null>(null)
-const { el: chartEl } = useChart(option)
+useChart(option)
 
 function applyChart(r: SignalReviewReport): void {
   if (!r.decay_curve.length || r.evaluated === 0) {

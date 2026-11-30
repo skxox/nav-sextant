@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/client'
 import type { SettingsBundle, SettingsSection } from '@/api/types'
@@ -8,8 +8,8 @@ const bundle = ref<SettingsBundle | null>(null)
 const saving = ref<SettingsSection | null>(null)
 
 // 本地编辑副本（加载与保存间互不干扰）
-const llm = reactive({ base_url: '', api_key: '', model: '', model_name: '', vision_model: '', timeout_seconds: 30, debate_enabled: true, fallback_enabled: true, sentiment_samples: 3, cache_ttl_minutes: 360 })
-const strategy = reactive({
+const llm = ref({ base_url: '', api_key: '', model: '', model_name: '', vision_model: '', timeout_seconds: 30, debate_enabled: true, fallback_enabled: true, sentiment_samples: 3, cache_ttl_minutes: 360 })
+const strategy = ref({
   w_tech: 0.3, w_val: 0.3, w_sent: 0.25, w_risk: 0.15,
   buy: 0.25, sell: -0.25,
   max_pos: 0.3, max_dd: 0.15, cash: 0.1, sector_cap: 0.6, ex_drop: -0.08, ex_vol: 0.35,
@@ -17,28 +17,28 @@ const strategy = reactive({
   ic_enabled: false, ic_min_samples: 30,
   whipsaw_days: 3, min_trade: 0.05, data_guard_lag: 4,
 })
-const debate = reactive({ rounds: 2, consensus_early_stop: true })
-const scheduler = reactive({ enabled: false, run_at: '18:00', weekdays_only: true, backup_keep_days: 30, intraday_enabled: false, intraday_run_at: '14:35' })
-const notifications = reactive({ enabled: false, feishu_webhook: '', wecom_webhook: '', email_to: '' as string | string[], smtp_host: '', smtp_port: 465, smtp_user: '', email_from: '' })
-const backtestCfg = reactive({ buy_cost: 0.0015, sell_cost: 0.005, risk_free_rate: 0.02 })
+const debate = ref({ rounds: 2, consensus_early_stop: true })
+const scheduler = ref({ enabled: false, run_at: '18:00', weekdays_only: true, backup_keep_days: 30, intraday_enabled: false, intraday_run_at: '14:35' })
+const notifications = ref({ enabled: false, feishu_webhook: '', wecom_webhook: '', email_to: '' as string | string[], smtp_host: '', smtp_port: 465, smtp_user: '', email_from: '' })
+const backtestCfg = ref({ buy_cost: 0.0015, sell_cost: 0.005, risk_free_rate: 0.02 })
 
 function parseNumList(text: string): number[] {
   return String(text).split(/[,，\s]+/).filter(Boolean).map(Number).filter((n) => !Number.isNaN(n))
 }
 
 // 基金管理
-const newFund = reactive({ code: '', name: '', benchmark_index: '000300', valuation_index: '', sector: '' })
+const newFund = ref({ code: '', name: '', benchmark_index: '000300', valuation_index: '', sector: '' })
 const fundSaving = ref(false)
 
 function fill(b: SettingsBundle): void {
-  Object.assign(llm, {
+  Object.assign(llm.value, {
     base_url: b.llm.base_url, api_key: b.llm.api_key, model: b.llm.model,
     model_name: b.llm.model_name, vision_model: b.llm.vision_model,
     timeout_seconds: b.llm.timeout_seconds, debate_enabled: b.llm.debate_enabled,
     fallback_enabled: b.llm.fallback_enabled, sentiment_samples: b.llm.sentiment_samples ?? 3,
     cache_ttl_minutes: b.llm.cache_ttl_minutes ?? 360,
   })
-  Object.assign(strategy, {
+  Object.assign(strategy.value, {
     w_tech: b.settings.weights.technical, w_val: b.settings.weights.valuation,
     w_sent: b.settings.weights.sentiment, w_risk: b.settings.weights.risk,
     buy: b.settings.thresholds.buy, sell: b.settings.thresholds.sell,
@@ -56,13 +56,13 @@ function fill(b: SettingsBundle): void {
     min_trade: b.settings.min_trade_change ?? 0.05,
     data_guard_lag: b.settings.data_guard_nav_lag ?? 4,
   })
-  Object.assign(debate, b.debate)
-  Object.assign(scheduler, b.scheduler)
-  Object.assign(notifications, {
+  Object.assign(debate.value, b.debate)
+  Object.assign(scheduler.value, b.scheduler)
+  Object.assign(notifications.value, {
     ...b.notifications,
     email_to: b.notifications.email_to.join(', '),
   })
-  Object.assign(backtestCfg, b.backtest)
+  Object.assign(backtestCfg.value, b.backtest)
 }
 
 async function load(): Promise<void> {
@@ -83,42 +83,42 @@ async function save(section: SettingsSection, patch: Record<string, unknown>): P
   }
 }
 
-const saveLLM = (): Promise<void> => save('llm', { ...llm })
+const saveLLM = (): Promise<void> => save('llm', { ...llm.value })
 function strategyPatch(): Record<string, unknown> | null {
-  const windows = parseNumList(strategy.momentum_windows)
-  const weights = parseNumList(strategy.momentum_weights)
+  const windows = parseNumList(strategy.value.momentum_windows)
+  const weights = parseNumList(strategy.value.momentum_weights)
   if (!windows.length || windows.length !== weights.length) {
     ElMessage.warning('动量窗口与窗口权重数量不一致（如 5, 20, 60 对应 0.2, 0.3, 0.5）')
     return null
   }
   return {
-    weights: { technical: strategy.w_tech, valuation: strategy.w_val, sentiment: strategy.w_sent, risk: strategy.w_risk },
-    thresholds: { buy: strategy.buy, sell: strategy.sell },
-    risk: { max_single_fund_position: strategy.max_pos, max_drawdown: strategy.max_dd, cash_buffer: strategy.cash },
-    max_sector_concentration: strategy.sector_cap,
-    extreme_drop_5d: strategy.ex_drop,
-    extreme_vol_20d: strategy.ex_vol,
+    weights: { technical: strategy.value.w_tech, valuation: strategy.value.w_val, sentiment: strategy.value.w_sent, risk: strategy.value.w_risk },
+    thresholds: { buy: strategy.value.buy, sell: strategy.value.sell },
+    risk: { max_single_fund_position: strategy.value.max_pos, max_drawdown: strategy.value.max_dd, cash_buffer: strategy.value.cash },
+    max_sector_concentration: strategy.value.sector_cap,
+    extreme_drop_5d: strategy.value.ex_drop,
+    extreme_vol_20d: strategy.value.ex_vol,
     momentum_windows: windows.map((n) => Math.round(n)),
     momentum_windows_weights: weights,
-    valuation_percentile_window: Math.round(strategy.val_window),
-    ic_weighting_enabled: strategy.ic_enabled,
-    ic_min_samples: Math.round(strategy.ic_min_samples),
-    whipsaw_cooldown_days: Math.round(strategy.whipsaw_days),
-    min_trade_change: strategy.min_trade,
-    data_guard_nav_lag: Math.round(strategy.data_guard_lag),
+    valuation_percentile_window: Math.round(strategy.value.val_window),
+    ic_weighting_enabled: strategy.value.ic_enabled,
+    ic_min_samples: Math.round(strategy.value.ic_min_samples),
+    whipsaw_cooldown_days: Math.round(strategy.value.whipsaw_days),
+    min_trade_change: strategy.value.min_trade,
+    data_guard_nav_lag: Math.round(strategy.value.data_guard_lag),
   }
 }
 const saveStrategy = (): Promise<void> => {
   const patch = strategyPatch()
   return patch ? save('settings', patch) : Promise.resolve()
 }
-const saveDebate = (): Promise<void> => save('debate', { ...debate })
-const saveScheduler = (): Promise<void> => save('scheduler', { ...scheduler })
+const saveDebate = (): Promise<void> => save('debate', { ...debate.value })
+const saveScheduler = (): Promise<void> => save('scheduler', { ...scheduler.value })
 const saveNotify = (): Promise<void> => save('notifications', {
-  ...notifications,
-  email_to: String(notifications.email_to).split(/[,，\s]+/).filter(Boolean),
+  ...notifications.value,
+  email_to: String(notifications.value.email_to).split(/[,，\s]+/).filter(Boolean),
 })
-const saveBacktest = (): Promise<void> => save('backtest', { ...backtestCfg })
+const saveBacktest = (): Promise<void> => save('backtest', { ...backtestCfg.value })
 
 async function resetSection(section: SettingsSection, label: string): Promise<void> {
   await ElMessageBox.confirm(`确定将「${label}」恢复为内置默认值？（删除数据库中的覆盖项）`, '恢复默认', { type: 'warning' })
@@ -128,13 +128,13 @@ async function resetSection(section: SettingsSection, label: string): Promise<vo
 }
 
 async function addFund(): Promise<void> {
-  if (!/^\d{6}$/.test(newFund.code)) { ElMessage.warning('基金代码须为 6 位数字'); return }
-  if (!newFund.name.trim()) { ElMessage.warning('请填写基金名称'); return }
+  if (!/^\d{6}$/.test(newFund.value.code)) { ElMessage.warning('基金代码须为 6 位数字'); return }
+  if (!newFund.value.name.trim()) { ElMessage.warning('请填写基金名称'); return }
   fundSaving.value = true
   try {
-    await api.addFund({ ...newFund })
-    ElMessage.success(`基金 ${newFund.code} 已添加`)
-    newFund.code = ''; newFund.name = ''; newFund.sector = ''
+    await api.addFund({ ...newFund.value })
+    ElMessage.success(`基金 ${newFund.value.code} 已添加`)
+    newFund.value.code = ''; newFund.value.name = ''; newFund.value.sector = ''
     await load()
   } finally {
     fundSaving.value = false
@@ -327,7 +327,7 @@ onMounted(load)
     <!-- 基金管理 -->
     <el-card shadow="never">
       <template #header><div class="card-title">自选基金（存数据库，页面增删改即时生效）</div></template>
-      <el-table :data="bundle.funds" size="small" max-height="300">
+      <el-table :data="bundle?.funds" size="small" max-height="300">
         <el-table-column prop="code" label="代码" width="100" />
         <el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip />
         <el-table-column prop="benchmark_index" label="基准指数" width="100" />

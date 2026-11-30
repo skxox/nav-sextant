@@ -36,7 +36,7 @@ watch(
   { immediate: true, deep: true },
 )
 
-const { el } = useChart(option)
+useChart(option)
 </script>
 
 <template>

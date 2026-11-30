@@ -77,7 +77,7 @@ const weightOption = computed<EChartsOption | null>(() => {
   }
 })
 
-const { el } = useChart(weightOption)
+useChart(weightOption)
 
 const peTrend = computed(() => {
   const p = penetrate.value?.index.pe_percentile

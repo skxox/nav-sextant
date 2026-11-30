@@ -11,7 +11,7 @@ const router = createRouter({
     { path: '/backtest', name: 'backtest', component: () => import('@/views/BacktestView.vue') },
     { path: '/logs', name: 'logs', component: () => import('@/views/LogsView.vue') },
     { path: '/import', name: 'import', component: () => import('@/views/ImportView.vue') },
-    { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+    { path: '/settings', name: 'settings', component: () => import('@/views/SystemSettingsView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

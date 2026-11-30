@@ -65,7 +65,7 @@ function verdictTag(v: string): 'success' | 'warning' | 'danger' | 'info' {
   return 'info'
 }
 
-const { el } = useChart(option)
+useChart(option)
 </script>
 
 <template>

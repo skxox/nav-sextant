@@ -1,5 +1,5 @@
 import * as echarts from 'echarts'
-import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch, type Ref } from 'vue'
 
 /**
  * ECharts 挂载。解决三类常见「图表显示不出来」问题：
@@ -15,8 +15,10 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
  * 卸载时统一释放，避免监听器泄漏。
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function useChart(option: Ref<any>) {
-  const el = ref<HTMLElement | null>(null)
+export function useChart(option: Ref<any>, refKey = 'el') {
+  // 模板侧保持 ref="<refKey>" 字符串绑定；vue-tsc 3.x 下字符串 ref 不计入
+  // 脚本使用，因此 ref 由 useTemplateRef 持有而非组件层解构（避免 TS6133）
+  const el = useTemplateRef<HTMLElement>(refKey)
   let chart: echarts.ECharts | null = null
   let boundEl: HTMLElement | null = null
   let ro: ResizeObserver | null = null

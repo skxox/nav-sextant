@@ -96,7 +96,7 @@ const fmtMoney = (v: number): string =>
 const ageLabel = (d: number): { text: string; type: 'success' | 'warning' } =>
   d <= 0 ? { text: '今日信号', type: 'success' } : { text: `迟到 ${d} 日`, type: 'warning' }
 
-const { el } = useChart(donutOption)
+useChart(donutOption)
 
 async function quickRun(): Promise<void> {
   if (quickCode.value) store.selectedFund = quickCode.value
