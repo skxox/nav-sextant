@@ -427,6 +427,36 @@ export interface SlippageReport {
   verdict: string
 }
 
+// ---------- 因子失效监控 ----------
+
+export interface FactorHealthItem {
+  factor: string
+  label: string
+  samples: number
+  rank_ic: number
+  ic_tstat: number
+  ic_win_rate: number
+  verdict: string
+  status: 'ok' | 'watch' | 'degraded' | 'insufficient'
+  advice: string
+}
+
+export interface FundFactorHealth {
+  fund_code: FundCode
+  fund_name: string
+  factors: FactorHealthItem[]
+  degraded_count: number
+  watch_count: number
+}
+
+export interface FactorHealthReport {
+  funds: FundFactorHealth[]
+  degraded_total: number
+  watch_total: number
+  ic_weighting_enabled: boolean
+  verdict: string
+}
+
 // ---------- T-1 估算误差 ----------
 
 export interface EstimateStrategyStat {

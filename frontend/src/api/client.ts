@@ -25,6 +25,7 @@ import type {
   AccountReport,
   DividendCreateBody,
   EstimateEvalReport,
+  FactorHealthReport,
   SettingsBundle,
   SettingsSection,
   Signal,
@@ -171,6 +172,11 @@ export const api = {
   },
   async estimateEval(code?: FundCode): Promise<EstimateEvalReport> {
     return (await http.get<EstimateEvalReport>('/review/estimate', {
+      params: code ? { fund_code: code } : {},
+    })).data
+  },
+  async factorHealth(code?: FundCode): Promise<FactorHealthReport> {
+    return (await http.get<FactorHealthReport>('/review/factor-health', {
       params: code ? { fund_code: code } : {},
     })).data
   },

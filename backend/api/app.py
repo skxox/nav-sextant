@@ -266,6 +266,14 @@ def review_slippage(fund_code: str | None = None):
     return slippage_report(db, fund_code, {f.code: f.name for f in cfg.funds})
 
 
+@app.get("/api/review/factor-health")
+def review_factor_health(fund_code: str | None = None):
+    """因子失效监控：IC 反向/退化分级告警（degraded/watch/ok）。"""
+    from ..engine.factor_monitor import factor_health
+    cfg = get_cfg()
+    return factor_health(db, cfg.funds, cfg.settings, fund_code=fund_code)
+
+
 @app.get("/api/review/estimate")
 def review_estimate(fund_code: str | None = None):
     """T-1 估算误差度量：对每个历史净值日离线重放估算器，预测 vs 官方。"""

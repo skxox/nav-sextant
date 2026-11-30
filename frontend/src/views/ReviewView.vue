@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
-import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport, EstimateEvalReport } from '@/api/types'
+import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport, EstimateEvalReport, FactorHealthReport } from '@/api/types'
 import { useChart } from '@/composables/useChart'
 import { ACCENT, UP_COLOR, DOWN_COLOR, axisLabelStyle, axisLineStyle, splitLineStyle } from '@/utils/chartTheme'
 import type { EChartsOption } from 'echarts'
@@ -221,6 +221,36 @@ function estVerdictType(v: string): 'success' | 'warning' | 'info' {
 }
 
 const STRAT: Record<string, string> = { holdings: '前十大加权', benchmark: '基准全暴露' }
+
+// ---- 因子失效监控 ----
+const factorHlth = ref<FactorHealthReport | null>(null)
+const factorRunning = ref(false)
+
+async function runFactorHealth(): Promise<void> {
+  factorRunning.value = true
+  try {
+    factorHlth.value = await api.factorHealth(fundCode.value || undefined)
+  } finally {
+    factorRunning.value = false
+  }
+}
+
+watch(fundCode, () => { factorHlth.value = null })
+
+const factorRows = computed(() =>
+  (factorHlth.value?.funds ?? []).flatMap((f) =>
+    f.factors.map((x) => ({ ...x, fund_name: f.fund_name }))))
+
+function factorStatusLabel(s: string): string {
+  return { ok: '正常', watch: '观察', degraded: '退化', insufficient: '样本不足' }[s] ?? s
+}
+
+function factorStatusType(s: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (s === 'ok') return 'success'
+  if (s === 'watch') return 'warning'
+  if (s === 'degraded') return 'danger'
+  return 'info'
+}
 </script>
 
 <template>
@@ -596,6 +626,60 @@ const STRAT: Record<string, string> = { holdings: '前十大加权', benchmark: 
           </el-table>
           <div class="hint">自动规则：名称含 指数/ETF/LOF → 基准全暴露（满仓跟指数），否则前十大加权；设置页基金表可覆盖。
             MAE ≤0.3pp 可信（ML 无必要）· ≤0.6pp 可作辅助参考 · &gt;0.6pp 再评估精度提升/ML。</div>
+        </template>
+      </el-card>
+
+      <!-- 因子失效监控 -->
+      <el-card shadow="never" class="mb">
+        <template #header>
+          <div class="card-title">
+            因子失效监控
+            <el-button size="small" type="primary" plain :loading="factorRunning" @click="runFactorHealth">
+              {{ factorHlth ? '重新体检' : '运行体检' }}
+            </el-button>
+          </div>
+        </template>
+        <div v-if="!factorHlth" class="hint">
+          用生产同款因子 IC 检验逐基金体检：显著反向（|t|≥2 且 IC&lt;0）判「退化」红牌，
+          方向相反未显著判「观察」黄牌——IC 调权开启时自动降权处置，未开启时提示开启。
+        </div>
+        <template v-else>
+          <div class="verdict" :class="{ good: factorHlth.degraded_total === 0 && factorHlth.watch_total === 0 }">
+            {{ factorHlth.verdict }}
+            <el-tag size="small" effect="plain" style="margin-left: 8px">
+              IC 调权{{ factorHlth.ic_weighting_enabled ? '已开启' : '未开启' }}
+            </el-tag>
+          </div>
+          <el-table v-if="factorRows.length" :data="factorRows" size="small" stripe>
+            <el-table-column label="基金 / 因子" min-width="180">
+              <template #default="{ row }">{{ row.fund_name }} · {{ row.label }}</template>
+            </el-table-column>
+            <el-table-column prop="samples" label="样本" width="64" align="center" />
+            <el-table-column label="RankIC" width="84" align="center">
+              <template #default="{ row }">
+                <span :class="row.rank_ic >= 0 ? 'text-pos' : 'text-neg'">{{ row.rank_ic.toFixed(3) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="t 值" width="76" align="center">
+              <template #default="{ row }">{{ row.ic_tstat.toFixed(2) }}</template>
+            </el-table-column>
+            <el-table-column label="原判" width="130" align="center">
+              <template #default="{ row }">{{ row.verdict }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="86" align="center">
+              <template #default="{ row }">
+                <el-tag :type="factorStatusType(row.status)" size="small" effect="dark">
+                  {{ factorStatusLabel(row.status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="处置" min-width="220">
+              <template #default="{ row }">
+                <span class="text-muted" style="font-size: 12px">{{ row.advice || '—' }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="hint">「连续为负」口径 = 滚动 30 日窗口 IC 为负的比例（ic_win_rate）偏低，即滚动意义上连续反向。</div>
         </template>
       </el-card>
   </div>
