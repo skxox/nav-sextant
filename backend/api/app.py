@@ -266,6 +266,14 @@ def review_slippage(fund_code: str | None = None):
     return slippage_report(db, fund_code, {f.code: f.name for f in cfg.funds})
 
 
+@app.get("/api/review/calibration")
+def review_calibration(fund_code: str | None = None, horizon: int | None = None):
+    """预测概率化校准：composite score 当「上涨概率」读数是否校准（可靠性分桶 + Brier）。"""
+    from ..engine.calibration import calibration_report
+    horizon = min(max(horizon, 1), 60) if horizon is not None else None
+    return calibration_report(db, fund_code, horizon=horizon)
+
+
 @app.get("/api/review/factor-health")
 def review_factor_health(fund_code: str | None = None):
     """因子失效监控：IC 反向/退化分级告警（degraded/watch/ok）。"""

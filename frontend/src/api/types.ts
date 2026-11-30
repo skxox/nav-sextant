@@ -427,6 +427,28 @@ export interface SlippageReport {
   verdict: string
 }
 
+// ---------- 概率校准 ----------
+
+export interface CalBucket {
+  label: string
+  n: number
+  mean_score: number | null
+  mean_p_hat: number | null
+  observed_up_rate: number | null
+}
+
+export interface CalibrationReport {
+  horizon: number
+  horizon_source: 'auto' | 'manual'
+  n: number
+  buckets: CalBucket[]
+  brier: number | null
+  brier_baseline: number | null
+  brier_skill: number | null
+  monotonic: boolean | null
+  verdict: string
+}
+
 // ---------- 因子失效监控 ----------
 
 export interface FactorHealthItem {

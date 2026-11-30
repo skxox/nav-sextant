@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
-import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport, EstimateEvalReport, FactorHealthReport } from '@/api/types'
+import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport, EstimateEvalReport, FactorHealthReport, CalibrationReport } from '@/api/types'
 import { useChart } from '@/composables/useChart'
 import { ACCENT, UP_COLOR, DOWN_COLOR, axisLabelStyle, axisLineStyle, splitLineStyle } from '@/utils/chartTheme'
 import type { EChartsOption } from 'echarts'
@@ -240,6 +240,21 @@ watch(fundCode, () => { factorHlth.value = null })
 const factorRows = computed(() =>
   (factorHlth.value?.funds ?? []).flatMap((f) =>
     f.factors.map((x) => ({ ...x, fund_name: f.fund_name }))))
+
+// ---- 概率校准 ----
+const calib = ref<CalibrationReport | null>(null)
+const calibRunning = ref(false)
+
+async function runCalib(): Promise<void> {
+  calibRunning.value = true
+  try {
+    calib.value = await api.calibration(fundCode.value || undefined)
+  } finally {
+    calibRunning.value = false
+  }
+}
+
+watch(fundCode, () => { calib.value = null })
 
 function factorStatusLabel(s: string): string {
   return { ok: '正常', watch: '观察', degraded: '退化', insufficient: '样本不足' }[s] ?? s
@@ -680,6 +695,50 @@ function factorStatusType(s: string): 'success' | 'warning' | 'danger' | 'info' 
             </el-table-column>
           </el-table>
           <div class="hint">「连续为负」口径 = 滚动 30 日窗口 IC 为负的比例（ic_win_rate）偏低，即滚动意义上连续反向。</div>
+        </template>
+      </el-card>
+
+      <!-- 概率校准 -->
+      <el-card shadow="never" class="mb">
+        <template #header>
+          <div class="card-title">
+            概率校准（score 当概率读数）
+            <el-button size="small" type="primary" plain :loading="calibRunning" @click="runCalib">
+              {{ calib ? '重新校准' : '运行校准' }}
+            </el-button>
+          </div>
+        </template>
+        <div v-if="!calib" class="hint">
+          把 composite score 显式化为「未来 N 日上涨概率」并检验校准度：可靠性分桶
+          （观测上涨频率是否随分数单调上升）+ Brier 分数（vs 恒猜均值盲猜）。
+        </div>
+        <template v-else>
+          <div class="verdict" :class="{ good: (calib.brier_skill ?? 0) > 0.05 && calib.monotonic }">
+            {{ calib.verdict }}
+            <el-tag size="small" effect="plain" style="margin-left: 8px">
+              {{ calib.horizon }} 日口径{{ calib.horizon_source === 'auto' ? '（自动取有效期）' : '' }}
+            </el-tag>
+          </div>
+          <el-table :data="calib.buckets.filter(b => b.n > 0)" size="small" stripe>
+            <el-table-column label="分数桶" width="80">
+              <template #default="{ row }">{{ row.label }}</template>
+            </el-table-column>
+            <el-table-column prop="n" label="样本" width="64" align="center" />
+            <el-table-column label="平均 score" width="96" align="center">
+              <template #default="{ row }">{{ row.mean_score?.toFixed(3) ?? '—' }}</template>
+            </el-table-column>
+            <el-table-column label="隐含概率" width="96" align="center">
+              <template #default="{ row }">{{ row.mean_p_hat === null ? '—' : fmtRate(row.mean_p_hat) }}</template>
+            </el-table-column>
+            <el-table-column label="实际上涨率" width="96" align="center">
+              <template #default="{ row }">{{ row.observed_up_rate === null ? '—' : fmtRate(row.observed_up_rate) }}</template>
+            </el-table-column>
+          </el-table>
+          <div class="hint" v-if="calib.brier !== null">
+            Brier {{ calib.brier.toFixed(3) }} vs 盲猜基线 {{ calib.brier_baseline?.toFixed(3) }}
+            （技巧分 {{ calib.brier_skill === null ? '—' : (calib.brier_skill * 100).toFixed(0) + '%' }}）
+            · 分桶{{ calib.monotonic ? '单调' : '不单调' }} · 样本 {{ calib.n }}
+          </div>
         </template>
       </el-card>
   </div>
