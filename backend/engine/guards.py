@@ -1,7 +1,8 @@
-"""末端信号守卫集：数据质量守门 / 抖动抑制 / 最小交易幅度。
+"""末端信号守卫集：极端行情 / 数据质量 / 最小交易幅度 / 抖动抑制。
 
-执行顺序（pipeline 风控通过后）：data_guard → min_trade_guard →
-whipsaw_guard——原料不新鲜时压制的优先级高于费率磨损优化。
+执行顺序（pipeline 风控通过后）：extreme_mode_guard → data_guard →
+min_trade_guard → whipsaw_guard——极端行情保守模式优先级最高（危机里
+不接飞刀），原料把关次之，费率磨损优化垫底。
 
 - whipsaw_guard：冷却期内反向信号压制（ROADMAP A 组）
 - min_trade_guard：调仓幅度低于阈值压制（ROADMAP A 组）
@@ -12,6 +13,9 @@ whipsaw_guard——原料不新鲜时压制的优先级高于费率磨损优化�
 from __future__ import annotations
 
 from datetime import date
+
+import numpy as np
+import pandas as pd
 
 from ..db import Database
 
@@ -46,6 +50,46 @@ def _trading_day_gap(trading_days: set[str] | None, latest: str, trade_date: str
                                  - date.fromisoformat(latest)).days)
                if (d := date.fromordinal(date.fromisoformat(latest).toordinal() + i + 1)
                    ).isoformat() in trading_days)
+
+
+def extreme_mode_guard(db: Database, trade_date: str, fund_code: str,
+                       action: str, target_position: float, reasons: list[str],
+                       benchmark_index: str, drop_5d: float, vol_20d: float,
+                       trading_days: set[str] | None = None
+                       ) -> tuple[str, float, list[str]]:
+    """极端行情保守模式（ROADMAP C 组）：急跌/高波动触发当日禁止加仓。
+
+    触发条件（基于基准指数，≤trade_date 数据，确定性可复现）：
+    - 急跌：指数 5 日收盘跌幅 ≤ drop_5d（默认 -8%，0 关闭该触发器）
+    - 高波动：指数 20 日年化波动 ≥ vol_20d（默认 35%，0 关闭该触发器）
+    行为：BUY 压制为 HOLD 并维持基准仓位（危机不接飞刀）；SELL/HOLD
+    照常通过——风险解除通道必须保持畅通。
+    """
+    reasons = list(reasons)
+    if action not in ("BUY",):
+        return action, target_position, reasons
+
+    closes = [float(r["close"]) for r in db.query(
+        "SELECT close FROM index_daily WHERE index_code=? AND close IS NOT NULL "
+        "AND trade_date <= ? ORDER BY trade_date", (benchmark_index, trade_date))]
+    triggers: list[str] = []
+    if drop_5d < 0 and len(closes) >= 6 and closes[-1] > 0:
+        drop = closes[-1] / closes[-6] - 1
+        if drop <= drop_5d:
+            triggers.append(f"指数 5 日 {drop:.1%} ≤ {drop_5d:.0%}")
+    if vol_20d > 0 and len(closes) >= 21:
+        rets = pd.Series(closes[-21:]).pct_change().dropna()
+        vol = float(rets.std() * np.sqrt(252))
+        if vol >= vol_20d:
+            triggers.append(f"指数 20 日年化波动 {vol:.0%} ≥ {vol_20d:.0%}")
+    if not triggers:
+        return action, target_position, reasons
+
+    basis, _ = _baseline(db, fund_code, trade_date)
+    reason = (f"[extreme] 极端行情保守模式：{'；'.join(triggers)}"
+              f"——危机当日禁止加仓，维持仓位 {basis:.0%}" if basis is not None
+              else f"[extreme] 极端行情保守模式：{'；'.join(triggers)}——危机当日禁止加仓")
+    return "HOLD", (basis if basis is not None else 0.0), reasons + [reason]
 
 
 def data_guard(db: Database, trade_date: str, fund_code: str,

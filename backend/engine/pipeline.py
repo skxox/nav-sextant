@@ -36,7 +36,7 @@ from .debate import run_debate
 from .orchestrator import synthesize
 from .portfolio import portfolio_drawdown
 from .risk_control import check
-from .guards import data_guard, min_trade_guard, whipsaw_guard
+from .guards import data_guard, extreme_mode_guard, min_trade_guard, whipsaw_guard
 
 logger = logging.getLogger(__name__)
 
@@ -219,9 +219,13 @@ class Pipeline:
         if not risk_result.passed:
             signal.target_position = 0.0
 
-        # 末端信号守卫（风控通过后依次）：数据质量守门（原料不新鲜优先压制）
-        # → 最小交易幅度（费率磨损优化）→ 抖动抑制（冷却期反向压制）
+        # 末端信号守卫（风控通过后依次）：极端行情保守模式（危机不接飞刀）
+        # → 数据质量守门（原料不新鲜）→ 最小交易幅度 → 抖动抑制
         if risk_result.passed:
+            signal.action, signal.target_position, signal.reasons = extreme_mode_guard(
+                self.db, trade_date, fund.code, signal.action, signal.target_position,
+                signal.reasons, fund.benchmark_index,
+                self.config.settings.extreme_drop_5d, self.config.settings.extreme_vol_20d)
             signal.action, signal.target_position, signal.reasons = data_guard(
                 self.db, trade_date, fund.code, signal.action, signal.target_position,
                 signal.reasons, self.config.settings.data_guard_nav_lag)

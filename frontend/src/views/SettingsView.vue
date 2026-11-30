@@ -12,7 +12,7 @@ const llm = reactive({ base_url: '', api_key: '', model: '', model_name: '', vis
 const strategy = reactive({
   w_tech: 0.3, w_val: 0.3, w_sent: 0.25, w_risk: 0.15,
   buy: 0.25, sell: -0.25,
-  max_pos: 0.3, max_dd: 0.15, cash: 0.1, sector_cap: 0.6,
+  max_pos: 0.3, max_dd: 0.15, cash: 0.1, sector_cap: 0.6, ex_drop: -0.08, ex_vol: 0.35,
   momentum_windows: '5, 20, 60', momentum_weights: '0.2, 0.3, 0.5', val_window: 750,
   ic_enabled: false, ic_min_samples: 30,
   whipsaw_days: 3, min_trade: 0.05, data_guard_lag: 4,
@@ -45,6 +45,8 @@ function fill(b: SettingsBundle): void {
     max_pos: b.settings.risk.max_single_fund_position, max_dd: b.settings.risk.max_drawdown,
     cash: b.settings.risk.cash_buffer,
     sector_cap: b.settings.max_sector_concentration ?? 0.6,
+    ex_drop: b.settings.extreme_drop_5d ?? -0.08,
+    ex_vol: b.settings.extreme_vol_20d ?? 0.35,
     momentum_windows: b.settings.momentum_windows.join(', '),
     momentum_weights: b.settings.momentum_windows_weights.join(', '),
     val_window: b.settings.valuation_percentile_window,
@@ -94,6 +96,8 @@ function strategyPatch(): Record<string, unknown> | null {
     thresholds: { buy: strategy.buy, sell: strategy.sell },
     risk: { max_single_fund_position: strategy.max_pos, max_drawdown: strategy.max_dd, cash_buffer: strategy.cash },
     max_sector_concentration: strategy.sector_cap,
+    extreme_drop_5d: strategy.ex_drop,
+    extreme_vol_20d: strategy.ex_vol,
     momentum_windows: windows.map((n) => Math.round(n)),
     momentum_windows_weights: weights,
     valuation_percentile_window: Math.round(strategy.val_window),
@@ -222,6 +226,16 @@ onMounted(load)
           <el-input-number v-model="strategy.max_dd" :min="0.01" :max="0.9" :step="0.01" style="width: 100%" /></div>
         <div class="field"><label>现金缓冲（风控）</label>
           <el-input-number v-model="strategy.cash" :min="0" :max="0.5" :step="0.05" style="width: 100%" /></div>
+        <div class="field"><label>极端行情·急跌阈值（指数 5 日跌幅）
+          <el-tooltip placement="top" content="保守模式触发器：基准指数 5 日收盘跌幅达到此值（如 -0.08 = -8%）时，当日所有 BUY 压制为 HOLD 并维持现仓位——危机不接飞刀；SELL 不受限。0 关闭该触发器。">
+            <el-tag size="small" type="info" effect="plain" style="margin-left: 4px">?</el-tag>
+          </el-tooltip></label>
+          <el-input-number v-model="strategy.ex_drop" :min="-0.5" :max="0" :step="0.01" style="width: 100%" /></div>
+        <div class="field"><label>极端行情·高波动阈值（指数 20 日年化波动）
+          <el-tooltip placement="top" content="保守模式触发器：基准指数 20 日年化波动达到此值（如 0.35 = 35%）时当日禁止加仓。0 关闭该触发器。">
+            <el-tag size="small" type="info" effect="plain" style="margin-left: 4px">?</el-tag>
+          </el-tooltip></label>
+          <el-input-number v-model="strategy.ex_vol" :min="0" :max="2" :step="0.05" style="width: 100%" /></div>
         <div class="field"><label>行业集中度上限（同板块合计仓位）
           <el-tooltip placement="top" content="多只基金重仓同一板块（如均重仓白酒）时的组合层约束：同板块基金现仓合计 + 本次建议超上限时 BUY 拦截。按基金表的「关联板块」标签分组，标签为空的基金不参与。0 = 关闭。">
             <el-tag size="small" type="info" effect="plain" style="margin-left: 4px">?</el-tag>

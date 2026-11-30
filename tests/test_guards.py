@@ -496,3 +496,75 @@ def test_pipeline_data_guard_end_to_end(tmp_path, app_config, monkeypatch):
     assert sig.composite_score >= app_config.settings.thresholds.buy  # 原始为 BUY
     assert sig.action == "HOLD" and abs(sig.target_position - 0.5) < 1e-9
     assert any(r.startswith("[data_guard]") and "滞后" in r for r in sig.reasons)
+
+
+# ---------- 极端行情保守模式（extreme_mode_guard）----------
+
+from backend.engine.guards import extreme_mode_guard  # noqa: E402
+
+
+def _seed_index(db, closes):
+    day_list = pd.bdate_range("2026-01-01", periods=len(closes)).strftime("%Y-%m-%d")
+    db.executemany_safe(
+        "INSERT OR REPLACE INTO index_daily (index_code, trade_date, close) VALUES (?,?,?)",
+        [("000300", d, c) for d, c in zip(day_list, closes)])
+
+
+def test_extreme_crash_suppresses_buy(tmp_path):
+    """指数 5 日跌 10% → BUY 压制 HOLD 维持现仓，SELL 照常通过。"""
+    db = _db(tmp_path)
+    days = _days("2026-01-01", 30)
+    closes = [1000.0] * 25 + [1000.0 * (1 - 0.02 * i) for i in range(1, 6)]  # 5 日约 -9.6%
+    _seed_index(db, closes)
+    _seed_position(db, "110022", 0.4)
+    a, t, rs = extreme_mode_guard(db, days[-1], "110022", "BUY", 0.3, [],
+                                  "000300", drop_5d=-0.08, vol_20d=0)
+    assert a == "HOLD" and abs(t - 0.4) < 1e-9
+    assert any(r.startswith("[extreme]") and "5 日" in r for r in rs)
+    a2, _, rs2 = extreme_mode_guard(db, days[-1], "110022", "SELL", 0.0, [],
+                                    "000300", drop_5d=-0.08, vol_20d=0)
+    assert a2 == "SELL" and not any(r.startswith("[extreme]") for r in rs2)
+
+
+def test_extreme_high_vol_triggers(tmp_path):
+    """20 日年化波动超阈值 → 触发；平静序列不触发。"""
+    db = _db(tmp_path)
+    days = _days("2026-01-01", 40)
+    wild = [1000.0 * (1 + 0.035 * (1 if i % 2 else -1)) for i in range(40)]
+    _seed_index(db, wild)
+    a, _, rs = extreme_mode_guard(db, days[-1], "110022", "BUY", 0.3, [],
+                                  "000300", drop_5d=0, vol_20d=0.35)
+    assert a == "HOLD" and any("波动" in r for r in rs)
+    calm = [1000.0 * (1.001 ** i) for i in range(40)]
+    _seed_index(db, calm)
+    a2, _, _ = extreme_mode_guard(db, days[-1], "110022", "BUY", 0.3, [],
+                                  "000300", drop_5d=0, vol_20d=0.35)
+    assert a2 == "BUY"
+
+
+def test_extreme_disabled_and_insufficient_data(tmp_path):
+    """阈值 0 关闭触发器；指数数据不足（<6 日）不误触发。"""
+    db = _db(tmp_path)
+    days = _days("2026-01-01", 30)
+    closes = [1000.0 * (1 - 0.02 * i) for i in range(6)]  # 暴跌但触发器关闭
+    _seed_index(db, closes)
+    a, _, rs = extreme_mode_guard(db, days[-1], "110022", "BUY", 0.3, [],
+                                  "000300", drop_5d=0, vol_20d=0)
+    assert a == "BUY" and not any(r.startswith("[extreme]") for r in rs)
+    db2 = _db(tmp_path / "short")  # 全新库：指数只有 3 天（数据不足）
+    db2.upsert_nav([("110022", d, 1.0, 1.0) for d in days])
+    _seed_index(db2, closes[:3])
+    a2, _, rs2 = extreme_mode_guard(db2, days[-1], "110022", "BUY", 0.3, [],
+                                    "000300", drop_5d=-0.08, vol_20d=0)
+    assert a2 == "BUY" and not any(r.startswith("[extreme]") for r in rs2)
+
+
+def test_extreme_baseline_fallback_zero(tmp_path):
+    """无基准仓位时压制为 0（fail-safe 不加仓）。"""
+    db = _db(tmp_path)
+    days = _days("2026-01-01", 30)
+    closes = [1000.0] * 25 + [1000.0 * (1 - 0.02 * i) for i in range(1, 6)]
+    _seed_index(db, closes)
+    a, t, rs = extreme_mode_guard(db, days[-1], "110022", "BUY", 0.3, [],
+                                  "000300", drop_5d=-0.08, vol_20d=0)
+    assert a == "HOLD" and t == 0.0
