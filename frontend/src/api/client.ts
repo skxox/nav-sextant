@@ -24,6 +24,7 @@ import type {
   TodoResponse,
   AccountReport,
   DividendCreateBody,
+  EstimateEvalReport,
   SettingsBundle,
   SettingsSection,
   Signal,
@@ -165,6 +166,11 @@ export const api = {
   },
   async slippage(code?: FundCode): Promise<SlippageReport> {
     return (await http.get<SlippageReport>('/review/slippage', {
+      params: code ? { fund_code: code } : {},
+    })).data
+  },
+  async estimateEval(code?: FundCode): Promise<EstimateEvalReport> {
+    return (await http.get<EstimateEvalReport>('/review/estimate', {
       params: code ? { fund_code: code } : {},
     })).data
   },

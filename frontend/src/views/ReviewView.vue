@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
-import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport } from '@/api/types'
+import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport, EstimateEvalReport } from '@/api/types'
 import { useChart } from '@/composables/useChart'
 import { ACCENT, UP_COLOR, DOWN_COLOR, axisLabelStyle, axisLineStyle, splitLineStyle } from '@/utils/chartTheme'
 import type { EChartsOption } from 'echarts'
@@ -196,6 +196,27 @@ watch(fundCode, () => { icab.value = null })
 function icVerdictType(v: string): 'success' | 'danger' | 'info' {
   if (v.includes('IC 调权更优')) return 'success'
   if (v.includes('关闭更优')) return 'danger'
+  return 'info'
+}
+
+// ---- T-1 估算误差 ----
+const estEval = ref<EstimateEvalReport | null>(null)
+const estRunning = ref(false)
+
+async function runEstEval(): Promise<void> {
+  estRunning.value = true
+  try {
+    estEval.value = await api.estimateEval(fundCode.value || undefined)
+  } finally {
+    estRunning.value = false
+  }
+}
+
+watch(fundCode, () => { estEval.value = null })
+
+function estVerdictType(v: string): 'success' | 'warning' | 'info' {
+  if (v.includes('估算可信')) return 'success'
+  if (v.includes('误差偏大')) return 'warning'
   return 'info'
 }
 </script>
@@ -413,6 +434,8 @@ function icVerdictType(v: string): 'success' | 'danger' | 'info' {
       </el-card>
 
 
+
+
       <!-- 信号明细 -->
       <el-card shadow="never">
         <template #header><div class="card-title">信号明细（最近 100 条已评估）</div></template>
@@ -514,6 +537,50 @@ function icVerdictType(v: string): 'success' | 'danger' | 'info' {
             IC 调整实际生效的信号日 {{ icab.funds.reduce((s, f) => s + f.ic_active_days, 0) }} / {{ icab.funds.reduce((s, f) => s + f.signal_days, 0) }}。
           </div>
           <div class="hint">无未来数据（每信号日仅用 ≤当日 序列）；IC 检验约月度重估，与实盘节奏一致；样本随净值历史自然积累。</div>
+        </template>
+      </el-card>
+      <!-- T-1 估算误差 -->
+      <el-card shadow="never" class="mb">
+        <template #header>
+          <div class="card-title">
+            T-1 估算误差（离线重放）
+            <el-button size="small" type="primary" plain :loading="estRunning" @click="runEstEval">
+              {{ estEval ? '重新度量' : '运行度量' }}
+            </el-button>
+          </div>
+        </template>
+        <div v-if="!estEval" class="hint">
+          对每个历史净值日用 ≤当日 数据重放净值估算器（前十大暴露 × 指数涨跌），与官方净值对照——
+          回答「盘中估算到底多准、B 组要不要上 ML」。指数基金与主动基金的表现会显著不同。
+        </div>
+        <template v-else>
+          <div class="verdict" :class="{ good: estVerdictType(estEval.verdict) === 'success' }">
+            {{ estEval.verdict }}
+          </div>
+          <el-table :data="estEval.funds" size="small" stripe>
+            <el-table-column label="基金" min-width="140">
+              <template #default="{ row }">{{ row.fund_name }}</template>
+            </el-table-column>
+            <el-table-column prop="samples" label="重放样本" width="86" align="center" />
+            <el-table-column label="偏差（均值）" width="100" align="center">
+              <template #default="{ row }">
+                <span v-if="row.bias_pp !== null" :class="row.bias_pp >= 0 ? 'text-pos' : 'text-neg'">
+                  {{ row.bias_pp >= 0 ? '+' : '' }}{{ row.bias_pp.toFixed(2) }}pp
+                </span>
+                <span v-else class="sub">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="MAE" width="86" align="center">
+              <template #default="{ row }">{{ row.mae_pp === null ? '—' : row.mae_pp.toFixed(2) + 'pp' }}</template>
+            </el-table-column>
+            <el-table-column label="RMSE" width="86" align="center">
+              <template #default="{ row }">{{ row.rmse_pp === null ? '—' : row.rmse_pp.toFixed(2) + 'pp' }}</template>
+            </el-table-column>
+            <el-table-column label="方向命中" width="86" align="center">
+              <template #default="{ row }">{{ row.direction_hit_rate === null ? '—' : fmtRate(row.direction_hit_rate) }}</template>
+            </el-table-column>
+          </el-table>
+          <div class="hint">MAE ≤0.3pp 可信（ML 无必要）· ≤0.6pp 可作辅助参考 · &gt;0.6pp 再评估精度提升/ML。前十大暴露近似对指数基金准、对主动基金失真是预期行为。</div>
         </template>
       </el-card>
   </div>

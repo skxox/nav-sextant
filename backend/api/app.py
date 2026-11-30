@@ -265,6 +265,15 @@ def review_slippage(fund_code: str | None = None):
     return slippage_report(db, fund_code, {f.code: f.name for f in cfg.funds})
 
 
+@app.get("/api/review/estimate")
+def review_estimate(fund_code: str | None = None):
+    """T-1 估算误差度量：对每个历史净值日离线重放估算器，预测 vs 官方。"""
+    from ..engine.estimate_eval import evaluate_nav_estimate
+    cfg = get_cfg()
+    return evaluate_nav_estimate(db, cfg.funds, {f.code: f.name for f in cfg.funds},
+                                 fund_code=fund_code).to_dict()
+
+
 @app.get("/api/review/ic")
 def review_ic(fund_code: str | None = None, horizon: int | None = None):
     """IC 调权 A/B 对照：确定性 Agent 走查重放，开 vs 关的信号质量差异。

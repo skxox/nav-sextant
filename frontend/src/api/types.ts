@@ -426,6 +426,24 @@ export interface SlippageReport {
   verdict: string
 }
 
+// ---------- T-1 估算误差 ----------
+
+export interface EstimateFundStat {
+  fund_code: FundCode
+  fund_name: string
+  samples: number
+  bias_pp: number | null
+  mae_pp: number | null
+  rmse_pp: number | null
+  direction_hit_rate: number | null
+}
+
+export interface EstimateEvalReport {
+  funds: EstimateFundStat[]
+  pooled: EstimateFundStat | null
+  verdict: string
+}
+
 // ---------- 信号复盘 ----------
 
 export interface ReviewHorizonStat {
