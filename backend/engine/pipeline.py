@@ -209,11 +209,13 @@ class Pipeline:
             from .debate import DebateResult
             debate = DebateResult(triggered=False, final_action=signal.action)
 
-        # 硬风控前置（数据缺失时 BUY fail-closed）
+        # 硬风控前置（数据缺失时 BUY fail-closed）；组合/板块口径现态一并算好
         pos_rows = self.db.query("SELECT position FROM fund_position WHERE fund_code=?", (fund.code,))
         current_position = float(pos_rows[0]["position"]) if pos_rows else None
         portfolio_dd = portfolio_drawdown(self.db, nav_history) if current_position is not None else None
-        risk_result = check(signal, self.config.settings, current_position, portfolio_dd)
+        totals = self._portfolio_totals(fund)
+        risk_result = check(signal, self.config.settings, current_position, portfolio_dd,
+                            portfolio_totals=totals)
         if not risk_result.passed:
             signal.target_position = 0.0
 
@@ -281,6 +283,19 @@ class Pipeline:
     # ---------- 主入口 ----------
     def _action_context(self) -> ActionContext:
         return action_context(self.db)
+
+    def _portfolio_totals(self, fund: FundSpec) -> dict:
+        """风控组合口径现态：组合合计仓位 + 本基金板块（非空时）的同板块合计现仓。"""
+        rows = self.db.query(
+            "SELECT fund_code, position FROM fund_position WHERE position IS NOT NULL")
+        pos_by_fund = {r["fund_code"]: float(r["position"]) for r in rows}
+        sector = (fund.sector or "").strip()
+        sector_total = (sum(pos_by_fund.get(f.code, 0.0) for f in self.config.funds
+                            if (f.sector or "").strip() == sector)
+                        if sector else None)
+        return {"total_position": sum(pos_by_fund.values()) or None,
+                "sector": sector or None,
+                "sector_total": sector_total}
 
 
     def run(self, force: bool = False) -> list[SignalModel]:

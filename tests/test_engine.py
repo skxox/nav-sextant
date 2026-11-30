@@ -79,3 +79,75 @@ def test_risk_sell_always_passes():
     sig.target_position = 0.0
     result = check(sig, settings, current_position=None, portfolio_drawdown=None)
     assert result.passed
+
+
+# ---------- 行业集中度（C 组）----------
+
+def _sector_signal(target: float = 0.3):
+    settings = Settings()
+    sig = synthesize("161725", "白酒", "2026-01-01", make_outputs(), settings)
+    sig.target_position = target
+    return sig, settings
+
+
+def test_sector_cap_blocks_buy_when_exceeded():
+    sig, settings = _sector_signal(0.3)   # cap 0.6：板块现仓 0.45 + 0.3 = 0.75 超限
+    result = check(sig, settings, current_position=0.2, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.65, "sector": "白酒",
+                                     "sector_total": 0.45})
+    assert not result.passed
+    sector_check = next(c for c in result.checks if c["name"] == "行业集中度")
+    assert not sector_check["passed"] and "白酒" in sector_check["detail"]
+
+
+def test_sector_cap_passes_within():
+    sig, settings = _sector_signal(0.1)   # 0.45 + 0.1 = 0.55 ≤ 0.6
+    result = check(sig, settings, current_position=0.2, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.65, "sector": "白酒",
+                                     "sector_total": 0.45})
+    assert result.passed
+
+
+def test_sector_cap_disabled_when_zero():
+    sig, settings = _sector_signal(0.3)
+    settings.max_sector_concentration = 0
+    result = check(sig, settings, current_position=0.2, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.65, "sector": "白酒",
+                                     "sector_total": 0.45})
+    assert not any(c["name"] == "行业集中度" for c in result.checks)
+
+
+def test_sector_cap_ignores_fund_without_sector():
+    sig, settings = _sector_signal(0.3)
+    result = check(sig, settings, current_position=0.5, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.5, "sector": None,
+                                     "sector_total": None})
+    assert not any(c["name"] == "行业集中度" for c in result.checks)
+
+
+def test_sell_not_blocked_by_sector_cap():
+    sig, settings = _sector_signal(0.0)
+    sig.action = "SELL"
+    result = check(sig, settings, current_position=0.2, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.65, "sector": "白酒",
+                                     "sector_total": 0.45})
+    assert result.passed
+    assert not any(c["name"] == "行业集中度" for c in result.checks)
+
+
+def test_cash_buffer_uses_portfolio_total_when_provided():
+    """组合口径：单基金 0.1 + 目标 0.3 单看没超，但组合已 0.7 + 0.3 超 1−缓冲 0.9。"""
+    sig, settings = _sector_signal(0.3)
+    result = check(sig, settings, current_position=0.1, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.7, "sector": None,
+                                     "sector_total": None})
+    cash = next(c for c in result.checks if c["name"] == "现金缓冲")
+    assert not cash["passed"] and "组合总仓位 70%" in cash["detail"]
+
+
+def test_cash_buffer_falls_back_to_single_fund_without_totals():
+    """兼容旧调用：无组合口径时退回单基金仓位。"""
+    sig, settings = _sector_signal(0.3)
+    result = check(sig, settings, current_position=0.7, portfolio_drawdown=None)
+    cash = next(c for c in result.checks if c["name"] == "现金缓冲")
+    assert not cash["passed"] and "组合总仓位 70%" in cash["detail"]

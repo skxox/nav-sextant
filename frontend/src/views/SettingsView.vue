@@ -12,7 +12,7 @@ const llm = reactive({ base_url: '', api_key: '', model: '', model_name: '', vis
 const strategy = reactive({
   w_tech: 0.3, w_val: 0.3, w_sent: 0.25, w_risk: 0.15,
   buy: 0.25, sell: -0.25,
-  max_pos: 0.3, max_dd: 0.15, cash: 0.1,
+  max_pos: 0.3, max_dd: 0.15, cash: 0.1, sector_cap: 0.6,
   momentum_windows: '5, 20, 60', momentum_weights: '0.2, 0.3, 0.5', val_window: 750,
   ic_enabled: false, ic_min_samples: 30,
   whipsaw_days: 3, min_trade: 0.05, data_guard_lag: 4,
@@ -44,6 +44,7 @@ function fill(b: SettingsBundle): void {
     buy: b.settings.thresholds.buy, sell: b.settings.thresholds.sell,
     max_pos: b.settings.risk.max_single_fund_position, max_dd: b.settings.risk.max_drawdown,
     cash: b.settings.risk.cash_buffer,
+    sector_cap: b.settings.max_sector_concentration ?? 0.6,
     momentum_windows: b.settings.momentum_windows.join(', '),
     momentum_weights: b.settings.momentum_windows_weights.join(', '),
     val_window: b.settings.valuation_percentile_window,
@@ -92,6 +93,7 @@ function strategyPatch(): Record<string, unknown> | null {
     weights: { technical: strategy.w_tech, valuation: strategy.w_val, sentiment: strategy.w_sent, risk: strategy.w_risk },
     thresholds: { buy: strategy.buy, sell: strategy.sell },
     risk: { max_single_fund_position: strategy.max_pos, max_drawdown: strategy.max_dd, cash_buffer: strategy.cash },
+    max_sector_concentration: strategy.sector_cap,
     momentum_windows: windows.map((n) => Math.round(n)),
     momentum_windows_weights: weights,
     valuation_percentile_window: Math.round(strategy.val_window),
@@ -220,6 +222,11 @@ onMounted(load)
           <el-input-number v-model="strategy.max_dd" :min="0.01" :max="0.9" :step="0.01" style="width: 100%" /></div>
         <div class="field"><label>现金缓冲（风控）</label>
           <el-input-number v-model="strategy.cash" :min="0" :max="0.5" :step="0.05" style="width: 100%" /></div>
+        <div class="field"><label>行业集中度上限（同板块合计仓位）
+          <el-tooltip placement="top" content="多只基金重仓同一板块（如均重仓白酒）时的组合层约束：同板块基金现仓合计 + 本次建议超上限时 BUY 拦截。按基金表的「关联板块」标签分组，标签为空的基金不参与。0 = 关闭。">
+            <el-tag size="small" type="info" effect="plain" style="margin-left: 4px">?</el-tag>
+          </el-tooltip></label>
+          <el-input-number v-model="strategy.sector_cap" :min="0" :max="1" :step="0.05" style="width: 100%" /></div>
         <div class="field"><label>动量窗口（交易日，逗号分隔）</label>
           <el-input v-model="strategy.momentum_windows" placeholder="5, 20, 60" /></div>
         <div class="field"><label>动量窗口权重（与窗口一一对应）</label>

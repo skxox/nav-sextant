@@ -95,6 +95,8 @@ class Settings(BaseModel):
                                     description="最小调仓幅度（仓位比例）：目标仓位相对当前仓位的变动低于此值时压制为 HOLD，避免申赎费磨损，0 = 关闭")
     data_guard_nav_lag: int = Field(default=4, ge=0, le=30,
                                     description="数据质量守门：净值滞后超过 N 个交易日时压制为「数据不足 HOLD」（按交易日计，长假期不误报），0 = 关闭压制")
+    max_sector_concentration: float = Field(default=0.6, ge=0, le=1,
+                                    description="行业集中度：同一板块（基金 sector 标签）合计仓位上限，BUY 超限拦截，0 = 关闭")
 
     # 兼容旧字段的便捷属性（engine 层使用）
     @property
