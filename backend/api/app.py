@@ -90,6 +90,7 @@ class FundCreate(BaseModel):
     benchmark_index: str = "000300"
     sector: str = ""
     valuation_index: str = ""
+    est_strategy: str = "auto"        # auto / holdings / benchmark
 
 
 @app.post("/api/funds")
@@ -110,7 +111,7 @@ def add_fund(body: FundCreate):
         raise HTTPException(status_code=400, detail="估值指数代码必须为 6 位数字或留空")
     db.save_fund(body.code.strip(), body.name.strip(),
                  body.benchmark_index.strip() or "000300", body.sector.strip(),
-                 body.valuation_index.strip())
+                 body.valuation_index.strip(), body.est_strategy)
     return {"ok": True, "funds": get_cfg().funds and [f.model_dump() for f in get_cfg().funds]}
 
 
@@ -369,7 +370,8 @@ def positions_ledger():
                 from ..collectors.intraday import estimate_intraday
                 est = estimate_intraday(db, code, fund_name,
                                         fund.benchmark_index if fund else "000300",
-                                        latest_nav, latest_date)
+                                        latest_nav, latest_date,
+                                        strategy=(fund.effective_est_strategy() if fund else "holdings"))
                 if est.estimated_change_pct is not None:
                     daily_change_pct = est.estimated_change_pct
                     nav_for_value = est.estimated_nav
@@ -558,7 +560,8 @@ def intraday_estimate(fund_code: str):
         "SELECT nav, trade_date FROM fund_nav WHERE fund_code=? ORDER BY trade_date DESC LIMIT 1", (fund_code,))
     latest_nav = float(nav_row[0]["nav"]) if nav_row and nav_row[0]["nav"] else None
     latest_date = nav_row[0]["trade_date"] if nav_row else None
-    est = estimate_intraday(db, fund_code, fund.name, fund.benchmark_index, latest_nav, latest_date)
+    est = estimate_intraday(db, fund_code, fund.name, fund.benchmark_index, latest_nav, latest_date,
+                            strategy=fund.effective_est_strategy())
     return est.__dict__
 
 
@@ -912,7 +915,8 @@ def fund_penetrate(fund_code: str):
     latest_nav = float(nav_row[0]["nav"]) if nav_row and nav_row[0]["nav"] else None
     latest_date = nav_row[0]["trade_date"] if nav_row else None
     from ..collectors.intraday import estimate_intraday
-    est = estimate_intraday(db, fund_code, fund.name, fund.benchmark_index, latest_nav, latest_date)
+    est = estimate_intraday(db, fund_code, fund.name, fund.benchmark_index, latest_nav, latest_date,
+                            strategy=fund.effective_est_strategy())
 
     return {
         "fund": fund.model_dump(),

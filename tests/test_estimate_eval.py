@@ -39,8 +39,10 @@ def test_perfect_proxy_zero_error_full_hit(tmp_path):
     r = evaluate_nav_estimate(db, [FUND], {"110022": "测试"}).to_dict()
     f = r["funds"][0]
     assert f["samples"] == 29
-    assert f["mae_pp"] == pytest.approx(0.0, abs=0.01)
-    assert f["direction_hit_rate"] == 1.0
+    assert f["holdings"]["mae_pp"] == pytest.approx(0.0, abs=0.01)
+    assert f["holdings"]["direction_hit_rate"] == 1.0
+    assert f["est_strategy"] == "holdings"          # 名称无「指数」→ 主动
+    assert f["recommended"] == "holdings"           # 两策略同为 0，取首个
     assert "估算可信" in r["verdict"]
 
 
@@ -53,9 +55,12 @@ def test_half_weight_underestimates_bias(tmp_path):
     _seed_full(db, days, navs, idx, weight=50)
     r = evaluate_nav_estimate(db, [FUND]).to_dict()
     f = r["funds"][0]
-    assert f["bias_pp"] == pytest.approx(-0.5, abs=0.05)   # 每日低估 ~0.5pp
-    assert f["mae_pp"] == pytest.approx(0.5, abs=0.05)
-    assert f["direction_hit_rate"] == 1.0  # 方向仍全对
+    assert f["holdings"]["bias_pp"] == pytest.approx(-0.5, abs=0.05)   # 每日低估 ~0.5pp
+    assert f["holdings"]["mae_pp"] == pytest.approx(0.5, abs=0.05)
+    assert f["benchmark"]["mae_pp"] == pytest.approx(0.0, abs=0.01)    # 全暴露精确
+    assert f["holdings"]["direction_hit_rate"] == 1.0  # 方向仍全对
+    assert f["est_strategy"] == "holdings" and f["recommended"] == "benchmark"
+    assert "推荐与生效策略不同" in r["verdict"]
     assert "辅助参考" in r["verdict"]
 
 
@@ -97,6 +102,8 @@ def test_two_funds_pooled_and_filter(tmp_path):
         [(c, days[0], "600519", 100) for c in ("110022", "161725")])
     funds = [FUND, FundSpec(code="161725", name="白酒", benchmark_index="000300")]
     r = evaluate_nav_estimate(db, funds).to_dict()
-    assert len(r["funds"]) == 2 and r["pooled"]["samples"] == r["funds"][0]["samples"] * 2
+    assert len(r["funds"]) == 2
+    assert r["pooled"]["holdings"]["mae_pp"] is not None
+    assert r["pooled"]["effective"]["mae_pp"] is not None
     only_a = evaluate_nav_estimate(db, funds, fund_code="110022").to_dict()
     assert len(only_a["funds"]) == 1 and only_a["funds"][0]["fund_code"] == "110022"

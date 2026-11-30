@@ -11,6 +11,7 @@ export interface FundInfo {
   benchmark_index: string
   valuation_index: string
   sector: string
+  est_strategy?: string   // auto / holdings / benchmark（净值估算策略）
 }
 
 export interface AgentOutput {
@@ -428,19 +429,26 @@ export interface SlippageReport {
 
 // ---------- T-1 估算误差 ----------
 
-export interface EstimateFundStat {
-  fund_code: FundCode
-  fund_name: string
-  samples: number
+export interface EstimateStrategyStat {
   bias_pp: number | null
   mae_pp: number | null
   rmse_pp: number | null
   direction_hit_rate: number | null
 }
 
+export interface EstimateFundStat {
+  fund_code: FundCode
+  fund_name: string
+  samples: number
+  est_strategy: string          // 生效策略（auto 规则或覆盖）
+  recommended: string           // 数据推荐（MAE 更小者）
+  holdings: EstimateStrategyStat
+  benchmark: EstimateStrategyStat
+}
+
 export interface EstimateEvalReport {
   funds: EstimateFundStat[]
-  pooled: EstimateFundStat | null
+  pooled: Record<string, EstimateStrategyStat>
   verdict: string
 }
 

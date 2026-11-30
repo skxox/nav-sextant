@@ -119,7 +119,7 @@ export const api = {
   async resetSettings(section: SettingsSection): Promise<void> {
     await http.delete(`/settings/${section}`)
   },
-  async addFund(body: { code: string; name: string; benchmark_index: string; sector?: string; valuation_index?: string }): Promise<void> {
+  async addFund(body: { code: string; name: string; benchmark_index: string; sector?: string; valuation_index?: string; est_strategy?: string }): Promise<void> {
     await http.post('/funds', { sector: '', valuation_index: '', ...body })
   },
   async deleteFund(code: FundCode): Promise<void> {

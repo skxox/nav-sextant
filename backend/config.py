@@ -27,11 +27,22 @@ class FundSpec(BaseModel):
     valuation_index: str = Field(default="", pattern=r"^(|\d{6})$",
                                  description="估值专用指数（PE/PB 分位来源）；留空使用 benchmark_index")
     sector: str = Field(default="", description="关联板块（如 消费/白酒/科技），页面可维护，留空则按名称推断")
+    est_strategy: str = Field(default="auto", description="净值估算策略：auto（按名称自动）/ holdings（前十大加权）/ benchmark（基准全暴露）")
 
     model_config = {"frozen": True}
 
     def effective_valuation_index(self) -> str:
         return self.valuation_index or self.benchmark_index
+
+    def is_index_fund(self) -> bool:
+        """名称含 指数/ETF/LOF/联接 判为指数基金（自动分类的依据）。"""
+        return any(k in self.name for k in ("指数", "ETF", "LOF", "联接"))
+
+    def effective_est_strategy(self) -> str:
+        """生效的估算策略：手工覆盖优先，否则按类型自动（指数→benchmark，主动→holdings）。"""
+        if self.est_strategy in ("holdings", "benchmark"):
+            return self.est_strategy
+        return "benchmark" if self.is_index_fund() else "holdings"
 
 
 class Weights(BaseModel):

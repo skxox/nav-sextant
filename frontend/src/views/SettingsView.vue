@@ -142,7 +142,7 @@ async function removeFund(code: string): Promise<void> {
   await load()
 }
 
-async function saveFundField(row: { code: string; name: string; benchmark_index: string; sector?: string; valuation_index?: string }): Promise<void> {
+async function saveFundField(row: { code: string; name: string; benchmark_index: string; sector?: string; valuation_index?: string; est_strategy?: string }): Promise<void> {
   await api.addFund({ code: row.code, name: row.name, benchmark_index: row.benchmark_index,
                       sector: row.sector ?? '', valuation_index: row.valuation_index ?? '' })
   ElMessage.success(`已更新 ${row.code} 的基金配置`)
@@ -317,6 +317,15 @@ onMounted(load)
           <template #default="{ row }">
             <el-input v-model="row.sector" size="small" placeholder="如：消费/白酒"
                       @change="saveFundField(row)" />
+          </template>
+        </el-table-column>
+        <el-table-column label="估算策略" width="130">
+          <template #default="{ row }">
+            <el-select v-model="row.est_strategy" size="small" @change="saveFundField(row)">
+              <el-option value="auto" label="自动（按类型）" />
+              <el-option value="holdings" label="前十大加权" />
+              <el-option value="benchmark" label="基准全暴露" />
+            </el-select>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="80" align="right">

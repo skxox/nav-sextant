@@ -59,7 +59,8 @@ def effective_config(db: Database) -> AppConfig:
         raw["funds"] = [{"code": f["code"], "name": f["name"],
                          "benchmark_index": f["benchmark_index"],
                          "valuation_index": f.get("valuation_index", ""),
-                         "sector": f.get("sector", "")} for f in funds_override]
+                         "sector": f.get("sector", ""),
+                         "est_strategy": f.get("est_strategy", "auto")} for f in funds_override]
     return AppConfig.model_validate(raw)
 
 
@@ -76,7 +77,8 @@ def validate_section(db: Database, section: str, patch: dict) -> AppConfig:
     merged[section] = {**merged.get(section, {}), **patch}
     # funds 需要原样带回（FundSpec 是 frozen 模型，model_dump 后可重新校验）
     merged["funds"] = [{"code": f.code, "name": f.name, "benchmark_index": f.benchmark_index,
-                        "valuation_index": f.valuation_index, "sector": f.sector}
+                        "valuation_index": f.valuation_index, "sector": f.sector,
+                        "est_strategy": f.est_strategy}
                        for f in current.funds]
     merged["db_path"] = current.db_path
     return AppConfig.model_validate(merged)

@@ -75,21 +75,24 @@ def _tencent_index_change(index_code: str) -> float | None:
 
 
 def estimate_intraday(db, fund_code: str, fund_name: str, benchmark_index: str,
-                      latest_nav: float | None, latest_nav_date: str | None) -> IntradayEstimate:
+                      latest_nav: float | None, latest_nav_date: str | None,
+                      strategy: str = "holdings") -> IntradayEstimate:
     index_chg = None
     try:
         index_chg = _index_spot_change_pct(benchmark_index)
     except Exception as e:  # noqa: BLE001
         logger.warning("指数 %s 实时行情获取失败: %s", benchmark_index, e)
 
-    holdings = db.query(
-        "SELECT weight FROM fund_holdings WHERE fund_code=? ORDER BY report_date DESC LIMIT 10",
-        (fund_code,))
-    total_weight = sum(float(r["weight"]) for r in holdings) if holdings else 0.0
-
     est_chg = None
-    if index_chg is not None and total_weight > 0:
-        est_chg = round(index_chg * total_weight / 100, 3)
+    if index_chg is not None and strategy == "benchmark":
+        est_chg = round(index_chg, 3)  # 指数基金：满仓跟指数，全暴露比前十大近似更准（v0.2.12 实测）
+    elif index_chg is not None:
+        holdings = db.query(
+            "SELECT weight FROM fund_holdings WHERE fund_code=? ORDER BY report_date DESC LIMIT 10",
+            (fund_code,))
+        total_weight = sum(float(r["weight"]) for r in holdings) if holdings else 0.0
+        if total_weight > 0:
+            est_chg = round(index_chg * total_weight / 100, 3)
     est_nav = round(latest_nav * (1 + est_chg / 100), 4) if (latest_nav and est_chg is not None) else None
 
     return IntradayEstimate(

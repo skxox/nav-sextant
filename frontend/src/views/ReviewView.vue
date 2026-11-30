@@ -219,6 +219,8 @@ function estVerdictType(v: string): 'success' | 'warning' | 'info' {
   if (v.includes('误差偏大')) return 'warning'
   return 'info'
 }
+
+const STRAT: Record<string, string> = { holdings: '前十大加权', benchmark: '基准全暴露' }
 </script>
 
 <template>
@@ -558,29 +560,42 @@ function estVerdictType(v: string): 'success' | 'warning' | 'info' {
             {{ estEval.verdict }}
           </div>
           <el-table :data="estEval.funds" size="small" stripe>
-            <el-table-column label="基金" min-width="140">
+            <el-table-column label="基金" min-width="130">
               <template #default="{ row }">{{ row.fund_name }}</template>
             </el-table-column>
-            <el-table-column prop="samples" label="重放样本" width="86" align="center" />
-            <el-table-column label="偏差（均值）" width="100" align="center">
+            <el-table-column prop="samples" label="样本" width="56" align="center" />
+            <el-table-column label="生效策略" width="92" align="center">
               <template #default="{ row }">
-                <span v-if="row.bias_pp !== null" :class="row.bias_pp >= 0 ? 'text-pos' : 'text-neg'">
-                  {{ row.bias_pp >= 0 ? '+' : '' }}{{ row.bias_pp.toFixed(2) }}pp
+                <el-tag size="small" effect="plain">{{ STRAT[row.est_strategy] ?? row.est_strategy }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="前十大：MAE / 命中" width="126" align="center">
+              <template #default="{ row }">
+                <span v-if="row.holdings.mae_pp !== null">
+                  {{ row.holdings.mae_pp.toFixed(2) }}pp / {{ fmtRate(row.holdings.direction_hit_rate ?? 0) }}
                 </span>
                 <span v-else class="sub">—</span>
               </template>
             </el-table-column>
-            <el-table-column label="MAE" width="86" align="center">
-              <template #default="{ row }">{{ row.mae_pp === null ? '—' : row.mae_pp.toFixed(2) + 'pp' }}</template>
+            <el-table-column label="基准：MAE / 命中" width="126" align="center">
+              <template #default="{ row }">
+                <span v-if="row.benchmark.mae_pp !== null"
+                      :class="row.recommended === 'benchmark' ? 'acc-good' : ''">
+                  {{ row.benchmark.mae_pp.toFixed(2) }}pp / {{ fmtRate(row.benchmark.direction_hit_rate ?? 0) }}
+                </span>
+                <span v-else class="sub">—</span>
+              </template>
             </el-table-column>
-            <el-table-column label="RMSE" width="86" align="center">
-              <template #default="{ row }">{{ row.rmse_pp === null ? '—' : row.rmse_pp.toFixed(2) + 'pp' }}</template>
-            </el-table-column>
-            <el-table-column label="方向命中" width="86" align="center">
-              <template #default="{ row }">{{ row.direction_hit_rate === null ? '—' : fmtRate(row.direction_hit_rate) }}</template>
+            <el-table-column label="数据推荐" width="92" align="center">
+              <template #default="{ row }">
+                <el-tag v-if="row.recommended && row.recommended !== row.est_strategy"
+                        size="small" type="warning" effect="plain">{{ STRAT[row.recommended] ?? row.recommended }}</el-tag>
+                <el-tag v-else size="small" type="success" effect="plain">与生效一致</el-tag>
+              </template>
             </el-table-column>
           </el-table>
-          <div class="hint">MAE ≤0.3pp 可信（ML 无必要）· ≤0.6pp 可作辅助参考 · &gt;0.6pp 再评估精度提升/ML。前十大暴露近似对指数基金准、对主动基金失真是预期行为。</div>
+          <div class="hint">自动规则：名称含 指数/ETF/LOF → 基准全暴露（满仓跟指数），否则前十大加权；设置页基金表可覆盖。
+            MAE ≤0.3pp 可信（ML 无必要）· ≤0.6pp 可作辅助参考 · &gt;0.6pp 再评估精度提升/ML。</div>
         </template>
       </el-card>
   </div>
@@ -604,4 +619,5 @@ function estVerdictType(v: string): 'success' | 'warning' | 'info' {
 .chart { height: 280px; }
 :deep(.composite-row) { background: color-mix(in srgb, var(--accent) 8%, transparent) !important; }
 .sub { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.acc-good { color: var(--accent); font-weight: 600; }
 </style>

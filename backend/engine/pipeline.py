@@ -166,7 +166,8 @@ class Pipeline:
         momentum = compute_momentum(nav_history, tuple(self.config.settings.momentum_windows),
                                     self.config.settings.momentum_windows_weights)
         valuation = compute_valuation(index_val, self.config.settings.valuation_percentile_window)
-        nav_est = estimate_nav(nav_history, holdings, index_close)
+        nav_est = estimate_nav(nav_history, holdings, index_close,
+                               strategy=fund.effective_est_strategy())
         return AnalysisContext(
             fund_code=fund.code, fund_name=fund.name, nav_history=nav_history,
             momentum=momentum, valuation=valuation, news=news,

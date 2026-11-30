@@ -191,6 +191,9 @@ class Database:
         exec_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(executions)").fetchall()}
         if exec_cols and "fee" not in exec_cols:
             self.conn.execute("ALTER TABLE executions ADD COLUMN fee REAL DEFAULT 0")
+        fund_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(fund_config)").fetchall()}
+        if "est_strategy" not in fund_cols:
+            self.conn.execute("ALTER TABLE fund_config ADD COLUMN est_strategy TEXT DEFAULT 'auto'")
         self.conn.commit()
 
     # ---- 写入 ----
@@ -305,14 +308,15 @@ class Database:
     def get_fund_overrides(self) -> list[dict]:
         return [dict(r) for r in self.query(
             "SELECT code, name, benchmark_index, COALESCE(valuation_index, '') AS valuation_index, "
-            "COALESCE(sector, '') AS sector FROM fund_config ORDER BY code")]
+            "COALESCE(sector, '') AS sector, COALESCE(est_strategy, 'auto') AS est_strategy "
+            "FROM fund_config ORDER BY code")]
 
     def save_fund(self, code: str, name: str, benchmark_index: str,
-                  sector: str = "", valuation_index: str = "") -> None:
+                  sector: str = "", valuation_index: str = "", est_strategy: str = "auto") -> None:
         self.execute(
-            "INSERT OR REPLACE INTO fund_config (code, name, benchmark_index, valuation_index, sector) "
-            "VALUES (?,?,?,?,?)",
-            (code, name, benchmark_index, valuation_index, sector))
+            "INSERT OR REPLACE INTO fund_config (code, name, benchmark_index, valuation_index, sector, est_strategy) "
+            "VALUES (?,?,?,?,?,?)",
+            (code, name, benchmark_index, valuation_index, sector, est_strategy))
 
     def delete_fund(self, code: str) -> None:
         self.execute("DELETE FROM fund_config WHERE code=?", (code,))
