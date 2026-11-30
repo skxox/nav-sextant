@@ -18,7 +18,7 @@ const strategy = reactive({
   whipsaw_days: 3, min_trade: 0.05, data_guard_lag: 4,
 })
 const debate = reactive({ rounds: 2, consensus_early_stop: true })
-const scheduler = reactive({ enabled: false, run_at: '18:00', weekdays_only: true, backup_keep_days: 30 })
+const scheduler = reactive({ enabled: false, run_at: '18:00', weekdays_only: true, backup_keep_days: 30, intraday_enabled: false, intraday_run_at: '14:35' })
 const notifications = reactive({ enabled: false, feishu_webhook: '', wecom_webhook: '', email_to: '' as string | string[], smtp_host: '', smtp_port: 465, smtp_user: '', email_from: '' })
 const backtestCfg = reactive({ buy_cost: 0.0015, sell_cost: 0.005, risk_free_rate: 0.02 })
 
@@ -313,6 +313,9 @@ onMounted(load)
         <el-switch v-model="debate.consensus_early_stop" active-text="辩论压倒性优势提前终局" />
         <el-switch v-model="scheduler.enabled" active-text="内置每日调度" />
         <el-switch v-model="scheduler.weekdays_only" active-text="仅交易日" />
+        <el-switch v-model="scheduler.intraday_enabled" active-text="盘中决策（15:00 前推送）" />
+        <el-time-select v-model="scheduler.intraday_run_at" start="09:35" step="00:05" end="14:55"
+                        placeholder="盘中时间" style="width: 120px" />
         <el-switch v-model="notifications.enabled" active-text="告警推送" />
         <el-button :loading="saving === 'debate'" @click="saveDebate">存辩论</el-button>
         <el-button :loading="saving === 'scheduler'" @click="saveScheduler">存调度</el-button>

@@ -627,6 +627,7 @@ def runtime_status():
         "scheduler": {"enabled": cfg.scheduler.enabled, "run_at": cfg.scheduler.run_at,
                       "weekdays_only": cfg.scheduler.weekdays_only},
         "next_run": _scheduler.next_run(),
+        "next_intraday_run": _scheduler.next_intraday_run(),
         "notifications_active": Notifier(cfg.notifications).active,
         "last_run": dict(last) if last else None,
         "latest_backup": latest_backup(_base_cfg.db_path.parent / "backups"),
@@ -775,6 +776,35 @@ async def import_image(file: UploadFile = File(...)):
 
 
 # ---------- 触发 ----------
+@app.get("/api/intraday")
+def intraday_decisions():
+    """今日盘中决策（加仓/减仓/观望），含下次盘中触发时间。"""
+    today = date.today().isoformat()
+    cfg = get_cfg()
+    names = {f.code: f.name for f in cfg.funds}
+    rows = [{"fund_code": r["fund_code"], "fund_name": names.get(r["fund_code"], r["fund_code"]),
+             "action": r["action"], "target_position": r["target_position"] or 0.0,
+             "composite_score": r["composite_score"] or 0.0,
+             "est_change_pct": r["est_change_pct"],
+             "reasons": json.loads(r["reasons_json"] or "[]"),
+             "created_at": r["created_at"]}
+            for r in db.get_intraday_signals(today)]
+    return {"date": today, "rows": rows,
+            "scheduled": cfg.scheduler.intraday_enabled,
+            "next_run": _scheduler.next_intraday_run()}
+
+
+@app.post("/api/pipeline/run-intraday")
+def run_pipeline_intraday(force: bool = False):
+    """手动触发盘中决策（交易日 15:00 前有效；非交易日返回跳过原因）。"""
+    from datetime import date as _date
+    from ..collectors.trading_calendar import is_trading_day
+    results = Pipeline(get_cfg(), db).run_intraday(force=force)
+    if not results and not is_trading_day(_date.today()):
+        return {"count": 0, "skipped": "非交易日，盘中决策不生成", "results": []}
+    return {"count": len(results), "results": [r.model_dump() for r in results]}
+
+
 @app.post("/api/pipeline/run")
 def run_pipeline(force: bool = False):
     try:

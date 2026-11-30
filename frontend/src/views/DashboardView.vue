@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
 import { usePanelStore } from '@/stores/panel'
 import { useChart } from '@/composables/useChart'
-import type { Overview, LedgerResponse, RuntimeStatus, TodoResponse } from '@/api/types'
+import type { Overview, LedgerResponse, RuntimeStatus, TodoResponse, IntradayDecision } from '@/api/types'
 import type { EChartsOption } from 'echarts'
 
 const router = useRouter()
@@ -13,6 +14,30 @@ const store = usePanelStore()
 const overview = ref<Overview | null>(null)
 const runtime = ref<RuntimeStatus | null>(null)
 const todo = ref<TodoResponse | null>(null)
+const intraday = ref<IntradayDecision | null>(null)
+const intradayRunning = ref(false)
+
+const INTRADAY_TAG: Record<string, { label: string; type: 'danger' | 'success' | 'warning' }> = {
+  BUY: { label: '加仓', type: 'danger' },
+  SELL: { label: '减仓', type: 'success' },
+  HOLD: { label: '观望', type: 'warning' },
+}
+
+async function loadIntraday(): Promise<void> {
+  intraday.value = await api.intraday().catch(() => null)
+}
+
+async function runIntraday(): Promise<void> {
+  intradayRunning.value = true
+  try {
+    const r = await api.runIntraday()
+    if (r.skipped) ElMessage.warning(r.skipped)
+    else ElMessage.success(`盘中决策已生成（${r.count} 只基金）`)
+    await loadIntraday()
+  } finally {
+    intradayRunning.value = false
+  }
+}
 const ledger = ref<LedgerResponse>({ rows: [], summary: { market_value: 0, daily_pnl: 0, pnl: 0, cost_total: 0, pnl_pct: null } })
 const quickCode = ref('')
 
@@ -82,6 +107,7 @@ onMounted(async () => {
   api.overview().then((o) => { overview.value = o }).catch(() => {})
   api.runtime().then((r) => { runtime.value = r }).catch(() => {})
   api.todo().then((t) => { todo.value = t }).catch(() => {})
+  loadIntraday()
   api.ledger().then((l) => { ledger.value = { rows: l.rows, summary: l.summary } }).catch(() => {})
   if (!store.signals.length) void store.loadAll()
 })
@@ -99,6 +125,39 @@ onMounted(async () => {
                      @click="router.push('/signals')">前往处理</el-button>
         </div>
       </template>
+      <!-- 盘中决策（15:00 前有效）-->
+      <div class="intraday-strip">
+        <div class="intraday-head">
+          <b>盘中决策</b>
+          <span class="text-muted" style="font-size: 12px">
+            15:00 前下单按今日净值成交
+            <template v-if="intraday?.rows.length"> · 生成于 {{ intraday.rows[0].created_at.slice(11, 16) }}</template>
+          </span>
+          <el-button size="small" :loading="intradayRunning" style="margin-left: auto"
+                     @click="runIntraday">{{ intraday?.rows.length ? '重新生成' : '立即生成' }}</el-button>
+        </div>
+        <template v-if="intraday?.rows.length">
+          <div v-for="row in intraday.rows" :key="row.fund_code" class="intraday-row">
+            <el-tag :type="INTRADAY_TAG[row.action]?.type" effect="dark" size="small">
+              {{ INTRADAY_TAG[row.action]?.label ?? row.action }}
+            </el-tag>
+            <span class="todo-name">{{ row.fund_name }}</span>
+            <span class="text-muted" style="font-size: 12px">
+              建议仓位 {{ (row.target_position * 100).toFixed(0) }}% · 综合分 {{ row.composite_score.toFixed(2) }}
+              <template v-if="row.est_change_pct !== null">
+                · 盘中预估 <b :class="row.est_change_pct >= 0 ? 'text-pos' : 'text-neg'">
+                  {{ row.est_change_pct >= 0 ? '+' : '' }}{{ row.est_change_pct.toFixed(2) }}%</b>
+              </template>
+            </span>
+          </div>
+        </template>
+        <div v-else class="text-muted" style="font-size: 12px; padding: 4px 0">
+          {{ intraday?.scheduled
+            ? `每日 ${intraday.next_run?.slice(11, 16) ?? ''} 自动生成（也可点右上角立即生成）`
+            : '未启用盘中调度——点右上角立即生成，或在设置页开启每日自动推送' }}
+        </div>
+      </div>
+      <el-divider style="margin: 10px 0" />
       <el-alert v-if="todo.signal_stale" type="warning" :closable="false" show-icon
                 :title="`最新信号为 ${todo.stale_lag_days} 个交易日前（${todo.signal_date}）——调度或数据可能中断`"
                 style="margin-bottom: 12px" />
@@ -245,6 +304,9 @@ onMounted(async () => {
 .todo-reason { font-size: 12px; margin-left: auto; max-width: 360px; overflow: hidden;
                text-overflow: ellipsis; white-space: nowrap; }
 .todo-sub { margin-top: 10px; font-size: 12px; line-height: 1.7; }
+.intraday-strip { padding-bottom: 2px; }
+.intraday-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.intraday-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
 .index-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .stat-row {
   display: grid;

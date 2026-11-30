@@ -125,6 +125,27 @@ def build_action_items(signals: list[SignalModel],
     return items
 
 
+def format_intraday_text(signals: list[SignalModel], ctx: ActionContext | None = None) -> str:
+    """盘中决策文案：加仓 / 减仓 / 观望 三态明确，15:00 前按今日净值执行。"""
+    if not signals:
+        return "nav-sextant 盘中决策：今日无可分析基金"
+    lines = [f"nav-sextant 盘中决策 {signals[0].trade_date}",
+             "15:00 前下单按今日净值成交；基于 T-1 官方数据 + 实时指数涨跌", ""]
+    for it in build_action_items(signals, ctx):
+        verb = {"BUY": "加仓", "SELL": "减仓", "HOLD": "观望"}.get(it.action, it.action)
+        if not it.risk_passed:
+            verb = "拦截"
+        mark = "▶" if it.actionable else "·"
+        lines.append(f"{mark} {verb} {it.fund_name}（{it.fund_code}）")
+        if it.actionable:
+            lines.append(it.action_line)
+        if it.reason:
+            lines.append(f"  理由：{it.reason}")
+        lines.append("")
+    lines.append("收盘后 18:00 出正式信号（复盘口径）")
+    return "\n".join(lines)
+
+
 def format_signal_text(signals: list[SignalModel], ctx: ActionContext | None = None) -> str:
     """把当日信号渲染为 actionable 文本（飞书/邮件通用）。"""
     if not signals:
@@ -161,11 +182,25 @@ class Notifier:
         return s.enabled and bool(
             s.feishu_webhook or s.wecom_webhook or (s.email_to and s.smtp_host))
 
+    def send_intraday(self, signals: list[SignalModel], ctx: ActionContext | None = None) -> None:
+        """盘中决策推送（独立于晚间正式信号，三态：加仓/减仓/观望）。"""
+        if not self.active:
+            return
+        text = format_intraday_text(signals, ctx)
+        n_buy = sum(1 for s in signals if s.action == "BUY" and s.risk_passed)
+        n_sell = sum(1 for s in signals if s.action == "SELL" and s.risk_passed)
+        n_hold = len(signals) - n_buy - n_sell
+        subject = f"nav-sextant 盘中决策（加{n_buy} 减{n_sell} 观望{n_hold}）"
+        self._dispatch(text, subject)
+
     def send(self, signals: list[SignalModel], ctx: ActionContext | None = None) -> None:
         if not self.active:
             return
         text = format_signal_text(signals, ctx)
         subject = _subject(signals)
+        self._dispatch(text, subject)
+
+    def _dispatch(self, text: str, subject: str) -> None:
         if self.settings.feishu_webhook:
             try:
                 requests.post(self.settings.feishu_webhook,

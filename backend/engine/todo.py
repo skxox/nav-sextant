@@ -37,10 +37,12 @@ def build_todo(db: Database, fund_names: dict[str, str],
     open_items, done_items, blocked = [], [], []
     for it in items:
         rec = exec_map.get(f"{it.fund_code}|{it.signal_date}")
-        if not it.actionable:
+        if not it.risk_passed:
             blocked.append({"fund_code": it.fund_code, "fund_name": it.fund_name,
                             "action": it.action, "risk_summary": it.risk_summary})
             continue
+        if not it.actionable:
+            continue  # HOLD 且风控通过：观望态，不进待办也不进拦截
         row = {"item": it.to_dict(),
                "exec_status": rec["action"] if rec else None,  # BUY/SELL/SKIP
                "age_days": _trading_day_gap(trading_days, it.signal_date, today)}

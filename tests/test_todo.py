@@ -139,3 +139,12 @@ def test_latest_signal_per_fund_only(tmp_path):
     db.upsert_nav([("110022", d, 1.0, 1.0) for d in TDAYS[:10]])
     r = build_todo(db, {"110022": "A"}, trading_days=_t(), today=TDAYS[10])
     assert len(r["open"]) == 1 and r["open"][0]["item"]["signal_date"] == TDAYS[10]
+
+
+def test_hold_pass_not_marked_blocked(tmp_path):
+    """HOLD 且风控通过 → 观望态：既不进待办也不进拦截（回归：曾误标为拦截）。"""
+    db = Database(tmp_path / "todo.db")
+    _seed_signal(db, "110022", TDAYS[10], "HOLD")
+    db.upsert_nav([("110022", d, 1.0, 1.0) for d in TDAYS[:10]])
+    r = build_todo(db, {"110022": "A"}, trading_days=_t(), today=TDAYS[10])
+    assert r["open"] == [] and r["blocked"] == []

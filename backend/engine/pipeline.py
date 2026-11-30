@@ -143,7 +143,8 @@ class Pipeline:
                         summary=f"Agent 异常: {e}", fallback_used=True)
         return outputs
 
-    def _build_context(self, fund: FundSpec, news: list[dict]) -> AnalysisContext:
+    def _build_context(self, fund: FundSpec, news: list[dict],
+                       index_change_override: float | None = None) -> AnalysisContext:
         nav_rows = self.db.get_nav_history(fund.code)
         nav_history = pd.DataFrame([{"trade_date": r["trade_date"], "nav": r["nav"]} for r in nav_rows])
         holdings_rows = self.db.query(
@@ -168,16 +169,20 @@ class Pipeline:
         valuation = compute_valuation(index_val, self.config.settings.valuation_percentile_window)
         nav_est = estimate_nav(nav_history, holdings, index_close,
                                strategy=fund.effective_est_strategy())
+        live = index_change_override if index_change_override is not None else (
+            nav_est.estimated_change_pct if nav_est else None)
         return AnalysisContext(
             fund_code=fund.code, fund_name=fund.name, nav_history=nav_history,
             momentum=momentum, valuation=valuation, news=news,
-            index_change_pct=(nav_est.estimated_change_pct if nav_est else None),
+            index_change_pct=live,
             index_valuation_df=index_val,
         ), nav_history, nav_est
 
     # ---------- 单基金分析 ----------
-    def analyze_fund(self, fund: FundSpec, trade_date: str, news: list[dict]) -> SignalModel:
-        ctx, nav_history, nav_est = self._build_context(fund, news)
+    def analyze_fund(self, fund: FundSpec, trade_date: str, news: list[dict],
+                     index_change_override: float | None = None,
+                     save_mode: str = "signals") -> SignalModel:
+        ctx, nav_history, nav_est = self._build_context(fund, news, index_change_override)
         outputs = self._run_agents(ctx)
 
         # 因子 IC 检验驱动的权重调整（默认关闭；检验复用生产同款因子函数）
@@ -256,14 +261,22 @@ class Pipeline:
             }, ensure_ascii=False),
             "data_quality": 1.0,
         })
-        self.db.save_signal({
-            "trade_date": trade_date, "fund_code": fund.code, "action": signal.action,
-            "target_position": signal.target_position, "composite_score": signal.composite_score,
-            "score_technical": outputs["technical"].score, "score_valuation": outputs["valuation"].score,
-            "score_sentiment": outputs["sentiment"].score, "score_risk": outputs["risk"].score,
-            "reasons_json": json.dumps(signal.reasons, ensure_ascii=False),
-            "risk_checks_json": json.dumps(risk_result.checks, ensure_ascii=False),
-        })
+        if save_mode == "signals":
+            self.db.save_signal({
+                "trade_date": trade_date, "fund_code": fund.code, "action": signal.action,
+                "target_position": signal.target_position, "composite_score": signal.composite_score,
+                "score_technical": outputs["technical"].score, "score_valuation": outputs["valuation"].score,
+                "score_sentiment": outputs["sentiment"].score, "score_risk": outputs["risk"].score,
+                "reasons_json": json.dumps(signal.reasons, ensure_ascii=False),
+                "risk_checks_json": json.dumps(risk_result.checks, ensure_ascii=False),
+            })
+        else:  # intraday：与正式信号分表（口径不同——盘中决策按当日净值成交）
+            self.db.save_intraday_signal({
+                "trade_date": trade_date, "fund_code": fund.code, "action": signal.action,
+                "target_position": signal.target_position, "composite_score": signal.composite_score,
+                "est_change_pct": index_change_override,
+                "reasons_json": json.dumps(signal.reasons, ensure_ascii=False),
+            })
 
         return SignalModel(
             trade_date=trade_date, fund_code=fund.code, fund_name=fund.name,
@@ -343,6 +356,55 @@ class Pipeline:
         except Exception as e:  # noqa: BLE001
             logger.warning("数据库备份失败: %s", e)
         logger.info("流水线完成：%d 只基金", len(results))
+        return results
+
+    def _live_change(self, fund: FundSpec) -> float | None:
+        """盘中实时涨跌预估（按基金类型策略：指数基金基准全暴露 / 主动前十大加权）。"""
+        try:
+            from ..collectors.intraday import estimate_intraday
+            est = estimate_intraday(self.db, fund.code, fund.name, fund.benchmark_index,
+                                    None, None, strategy=fund.effective_est_strategy())
+            return est.estimated_change_pct
+        except Exception as e:  # noqa: BLE001
+            logger.warning("基金 %s 实时涨跌获取失败: %s", fund.code, e)
+            return None
+
+    def run_intraday(self, force: bool = False) -> list[SignalModel]:
+        """盘中决策：交易日 15:00 截止前运行（T-1 数据 + 实时指数涨跌 → 今日操作）。
+
+        与晚间正式运行分离：不写 signals 表（复盘口径 T+1 入场不适用盘中
+        当日成交），落 intraday_signals 并立即推送「加仓/减仓/观望」。
+        """
+        today = date.today()
+        if not is_trading_day(today):
+            logger.info("盘中决策：%s 非交易日，跳过", today)
+            self.db.log_run("skipped_non_trading_day_intraday")
+            return []
+        trade_date = today.isoformat()
+        if not force:
+            done = self.db.query(
+                "SELECT COUNT(*) AS n FROM intraday_signals WHERE trade_date=?", (trade_date,))
+            if done[0]["n"] >= len(self.config.funds):
+                logger.info("盘中决策 %s 已生成，跳过（force=True 重新生成）", trade_date)
+                self.db.log_run("already_done_intraday")
+                return []
+
+        news = [dict(r) for r in self.db.query(
+            "SELECT published, title, content, source FROM news_items ORDER BY published DESC LIMIT 20")]
+        results: list[SignalModel] = []
+        for fund in self.config.funds:
+            try:
+                results.append(self.analyze_fund(
+                    fund, trade_date, news,
+                    index_change_override=self._live_change(fund), save_mode="intraday"))
+            except Exception as e:  # noqa: BLE001
+                logger.exception("盘中决策 %s 分析失败: %s", fund.code, e)
+        self.notifier.send_intraday(results, ctx=self._action_context())
+        ok = len(results)
+        self.db.log_run("intraday_ok" if ok == len(self.config.funds) else "intraday_partial",
+                        trade_date=trade_date, ok_count=ok,
+                        fail_count=len(self.config.funds) - ok)
+        logger.info("盘中决策完成：%d 只基金", ok)
         return results
 
     def _existing_signals(self, trade_date: str) -> list[SignalModel]:

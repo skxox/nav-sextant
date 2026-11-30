@@ -160,6 +160,10 @@ class SchedulerSettings(BaseModel):
     weekdays_only: bool = True
     # 流水线跑完后的数据库备份保留天数（backups/sextant-日期.db.gz），0 = 关闭
     backup_keep_days: int = Field(default=30, ge=0, le=365)
+    # 盘中决策：交易日 15:00 截止前运行（T-1 官方数据 + 实时指数涨跌 →
+    # 今日加仓/减仓/观望，按今日净值成交）。与晚间正式信号分开存表。
+    intraday_enabled: bool = Field(default=False)
+    intraday_run_at: str = Field(default="14:35", pattern=r"^\d{2}:\d{2}$")
 
 
 class NotificationSettings(BaseModel):

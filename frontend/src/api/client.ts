@@ -24,6 +24,7 @@ import type {
   TodoResponse,
   AccountReport,
   DividendCreateBody,
+  IntradayDecision,
   EstimateEvalReport,
   FactorHealthReport,
   CalibrationReport,
@@ -89,6 +90,12 @@ export const api = {
   },
   async runPipeline(): Promise<PipelineRunResult> {
     return (await http.post<PipelineRunResult>('/pipeline/run')).data
+  },
+  async runIntraday(): Promise<{ count: number; skipped?: string }> {
+    return (await http.post('/pipeline/run-intraday')).data
+  },
+  async intraday(): Promise<IntradayDecision> {
+    return (await http.get<IntradayDecision>('/intraday')).data
   },
   async runBacktest(code: FundCode): Promise<BacktestMetrics> {
     return (await http.post<BacktestMetrics>(`/backtest/${code}`)).data

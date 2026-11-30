@@ -95,6 +95,22 @@ CREATE TABLE IF NOT EXISTS executions (
     UNIQUE(fund_code, signal_date)    -- 每条信号最多一条处置记录（可改写）；人工操作不受限
 );
 
+-- 盘中决策（15:00 截止前的当日操作建议）：与 signals 表隔离——收盘后
+-- 的正式信号走 signals（复盘口径 T+1 入场），盘中决策按当日净值成交，
+-- 口径不同不混表；每晚正式运行会覆盖写，历史盘中决策留档于此。
+CREATE TABLE IF NOT EXISTS intraday_signals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trade_date TEXT NOT NULL,
+    fund_code TEXT NOT NULL,
+    action TEXT NOT NULL,             -- BUY / SELL / HOLD（加仓/减仓/观望）
+    target_position REAL,
+    composite_score REAL,
+    est_change_pct REAL,              -- 生成时的盘中预估涨跌（输入快照）
+    reasons_json TEXT,
+    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+    UNIQUE(trade_date, fund_code)
+);
+
 -- 分红事件：现金分红（份额不变、成本回冲）与红利再投（份额增加、无现金流出）。
 CREATE TABLE IF NOT EXISTS fund_dividends (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -345,6 +361,19 @@ class Database:
         )
 
     # ---- 运行日志（心跳）----
+    def save_intraday_signal(self, record: dict) -> None:
+        self.execute(
+            """INSERT OR REPLACE INTO intraday_signals
+               (trade_date, fund_code, action, target_position, composite_score,
+                est_change_pct, reasons_json)
+               VALUES (:trade_date,:fund_code,:action,:target_position,:composite_score,
+                :est_change_pct,:reasons_json)""",
+            record)
+
+    def get_intraday_signals(self, trade_date: str) -> list[sqlite3.Row]:
+        return self.query(
+            "SELECT * FROM intraday_signals WHERE trade_date=? ORDER BY fund_code", (trade_date,))
+
     def log_run(self, status: str, trade_date: str | None = None,
                 ok_count: int = 0, fail_count: int = 0, detail: str = "") -> None:
         """记录一次流水线触发（含跳过/失败）——看门狗的心跳来源。"""

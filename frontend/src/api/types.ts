@@ -674,6 +674,7 @@ export interface PipelineRunInfo {
 export interface RuntimeStatus {
   scheduler: { enabled: boolean; run_at: string; weekdays_only: boolean }
   next_run: string | null
+  next_intraday_run: string | null
   notifications_active: boolean
   last_run: PipelineRunInfo | null
   latest_backup: { file: string; size_bytes: number; date: string } | null
@@ -732,6 +733,26 @@ export interface SchedulerSettings {
   run_at: string
   weekdays_only: boolean
   backup_keep_days?: number
+  intraday_enabled?: boolean
+  intraday_run_at?: string
+}
+
+// ---------- 盘中决策 ----------
+
+export interface IntradayDecision {
+  date: string
+  rows: {
+    fund_code: FundCode
+    fund_name: string
+    action: SignalAction
+    target_position: number
+    composite_score: number
+    est_change_pct: number | null
+    reasons: string[]
+    created_at: string
+  }[]
+  scheduled: boolean
+  next_run: string | null
 }
 
 export interface NotificationSettings {
