@@ -1,0 +1,5 @@
+{
+  "// 注释": "typescript.tsdk 指向工作区 TS（5.9.3），使 IDE 与 npx vue-tsc 完全同版本；首次打开会提示「使用工作区版本」，点一次即可",
+  "typescript.tsdk": "frontend/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true
+}
