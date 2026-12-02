@@ -6,6 +6,7 @@ import type { SettingsBundle, SettingsSection } from '@/api/types'
 
 const bundle = ref<SettingsBundle | null>(null)
 const saving = ref<SettingsSection | null>(null)
+const tab = ref('llm')
 
 // 本地编辑副本（加载与保存间互不干扰）
 const llm = ref({ base_url: '', api_key: '', model: '', model_name: '', vision_model: '', timeout_seconds: 30, debate_enabled: true, fallback_enabled: true, sentiment_samples: 3, cache_ttl_minutes: 360 })
@@ -161,10 +162,11 @@ onMounted(load)
 <template>
   <div v-if="bundle" class="settings">
     <el-alert v-if="bundle.overridden.length" type="info" :closable="false" show-icon class="hint"
-              :title="`以下配置段使用数据库覆盖值（存于 app_settings，改完即生效）：${bundle.overridden.join('、')}；删除覆盖可恢复内置默认`" />
-
-    <!-- LLM -->
-    <el-card shadow="never">
+              :title="'以下配置段使用数据库覆盖（存于 app_settings，改动即时生效）；删除覆盖可恢复内置默认'"
+    />
+    <el-tabs v-model="tab" class="settings-tabs">
+    <el-tab-pane label="LLM 配置" name="llm">
+<el-card shadow="never">
       <template #header>
         <div class="card-title">LLM 配置
           <el-tag size="small" :type="bundle.llm.api_key ? 'success' : 'danger'" effect="plain">
@@ -198,9 +200,9 @@ onMounted(load)
         <el-button type="primary" :loading="saving === 'llm'" @click="saveLLM">保存 LLM 配置</el-button>
       </div>
     </el-card>
-
-    <!-- 策略与风控 -->
-    <el-card shadow="never">
+    </el-tab-pane>
+    <el-tab-pane label="策略与风控" name="strategy">
+<el-card shadow="never">
       <template #header>
         <div class="card-title">策略参数与风控红线
           <el-button size="small" text type="info" style="margin-left: auto"
@@ -277,9 +279,9 @@ onMounted(load)
         <el-button type="primary" :loading="saving === 'settings'" @click="saveStrategy">保存策略参数</el-button>
       </div>
     </el-card>
-
-    <!-- 辩论 + 调度 + 告警 + 回测 -->
-    <el-card shadow="never">
+    </el-tab-pane>
+    <el-tab-pane label="辩论·调度·告警" name="schedule">
+<el-card shadow="never">
       <template #header><div class="card-title">辩论 / 调度 / 告警 / 回测成本</div></template>
       <div class="grid3">
         <div class="field"><label>辩论轮数（每轮 2 次 LLM 调用）</label>
@@ -323,9 +325,9 @@ onMounted(load)
         <el-button :loading="saving === 'backtest'" @click="saveBacktest">存回测</el-button>
       </div>
     </el-card>
-
-    <!-- 基金管理 -->
-    <el-card shadow="never">
+    </el-tab-pane>
+    <el-tab-pane label="自选基金" name="funds">
+<el-card shadow="never">
       <template #header><div class="card-title">自选基金（存数据库，页面增删改即时生效）</div></template>
       <el-table :data="bundle?.funds" size="small" max-height="300">
         <el-table-column prop="code" label="代码" width="100" />
@@ -372,19 +374,7 @@ onMounted(load)
         估算策略：净值估算/盘中决策的口径——自动按类型（指数基金用基准全暴露，主动基金用前十大加权）。
       </div>
     </el-card>
+    </el-tab-pane>
+    </el-tabs>
   </div>
-  <el-empty v-else description="加载配置中…" />
 </template>
-
-<style scoped lang="scss">
-.settings { display: flex; flex-direction: column; gap: 16px; max-width: 1060px; }
-.hint { border-radius: 10px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 18px; }
-.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 18px; }
-.field { display: flex; flex-direction: column; gap: 6px; min-width: 0;
-  label { font-size: 12px; color: var(--muted); } }
-.row-actions { display: flex; align-items: center; gap: 16px; margin-top: 16px; flex-wrap: wrap;
-  .el-button--primary { margin-left: auto; } }
-.add-fund { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
-@media (max-width: 900px) { .grid3, .grid4 { grid-template-columns: 1fr 1fr; } }
-</style>

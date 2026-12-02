@@ -13,19 +13,47 @@ onMounted(() => { if (!store.meta) void store.loadMetaSafe() })
 
 const collapsed = ref(false)
 
-const navs = [
-  { path: '/', label: '仪表盘', icon: Compass },
-  { path: '/signals', label: '每日信号', icon: DataAnalysis },
-  { path: '/holdings', label: '持仓管理', icon: Coin },
-  { path: '/history', label: '信号历史', icon: Clock },
-  { path: '/review', label: '信号复盘', icon: Aim },
-  { path: '/backtest', label: '策略回测', icon: TrendCharts },
-  { path: '/logs', label: 'Agent 日志', icon: Document },
-  { path: '/import', label: '数据导入', icon: Upload },
-  { path: '/settings', label: '系统设置', icon: Setting },
+// 中后台分组导航：group → 菜单项
+const groups: { title: string; items: { path: string; label: string; icon: unknown }[] }[] = [
+  {
+    title: '概览',
+    items: [{ path: '/', label: '仪表盘', icon: Compass }],
+  },
+  {
+    title: '每日决策',
+    items: [
+      { path: '/signals', label: '每日信号', icon: DataAnalysis },
+      { path: '/history', label: '信号历史', icon: Clock },
+    ],
+  },
+  {
+    title: '资产管理',
+    items: [
+      { path: '/holdings', label: '持仓管理', icon: Coin },
+      { path: '/import', label: '数据导入', icon: Upload },
+    ],
+  },
+  {
+    title: '分析与验证',
+    items: [
+      { path: '/review', label: '信号复盘', icon: Aim },
+      { path: '/backtest', label: '策略回测', icon: TrendCharts },
+      { path: '/logs', label: 'Agent 日志', icon: Document },
+    ],
+  },
+  {
+    title: '系统',
+    items: [{ path: '/settings', label: '系统设置', icon: Setting }],
+  },
 ]
 
-const pageTitle = computed(() => navs.find((n) => n.path === route.path)?.label ?? '')
+const currentPage = computed(() => {
+  for (const g of groups) {
+    const hit = g.items.find((i) => i.path === route.path)
+    if (hit) return { group: g.title, label: hit.label }
+  }
+  return { group: '', label: '' }
+})
 
 async function onRun(): Promise<void> {
   const r = await store.runPipeline()
@@ -36,9 +64,9 @@ async function onRun(): Promise<void> {
 </script>
 
 <template>
-  <div class="shell">
-    <!-- 侧边栏 -->
-    <aside class="sidebar" :class="{ collapsed }">
+  <el-container class="shell">
+    <!-- 侧边导航（分组菜单） -->
+    <el-aside width="216px" class="sidebar" :class="{ collapsed }">
       <div class="brand">
         <el-icon :size="24" color="var(--accent)"><DataLine /></el-icon>
         <div v-if="!collapsed" class="brand-text">
@@ -47,27 +75,32 @@ async function onRun(): Promise<void> {
         </div>
       </div>
 
-      <nav class="menu">
-        <router-link v-for="n in navs" :key="n.path" :to="n.path" class="menu-item"
-                     :class="{ active: route.path === n.path }">
-          <el-icon :size="17"><component :is="n.icon" /></el-icon>
-          <span v-if="!collapsed">{{ n.label }}</span>
-        </router-link>
-      </nav>
+      <el-menu :default-active="route.path" :collapse="collapsed" router class="menu"
+               background-color="transparent" text-color="rgba(255,255,255,.62)"
+               active-text-color="var(--accent)" unique-opened>
+        <el-menu-item-group v-for="g in groups" :key="g.title" :title="collapsed ? '' : g.title">
+          <el-menu-item v-for="item in g.items" :key="item.path" :index="item.path" :route="item.path">
+            <el-icon :size="17"><component :is="item.icon" /></el-icon>
+            <template #title>{{ item.label }}</template>
+          </el-menu-item>
+        </el-menu-item-group>
+      </el-menu>
 
       <div class="sidebar-foot">
-        <button class="collapse-btn" @click="collapsed = !collapsed">
-          <el-icon><component :is="collapsed ? Expand : Fold" /></el-icon>
-          <span v-if="!collapsed">收起菜单</span>
-        </button>
         <div v-if="!collapsed" class="ver">v{{ store.meta?.version ?? '0.2.0' }}</div>
       </div>
-    </aside>
+    </el-aside>
 
-    <!-- 主区 -->
-    <div class="shell-main">
-      <header class="topbar">
-        <div class="page-title">{{ pageTitle }}</div>
+    <el-container class="shell-main">
+      <!-- 顶栏：折叠开关 + 面包屑 + 全局操作 -->
+      <el-header class="topbar" height="52px">
+        <button class="collapse-btn" @click="collapsed = !collapsed">
+          <el-icon :size="16"><component :is="collapsed ? Expand : Fold" /></el-icon>
+        </button>
+        <el-breadcrumb separator="/" class="crumb">
+          <el-breadcrumb-item v-if="currentPage.group">{{ currentPage.group }}</el-breadcrumb-item>
+          <el-breadcrumb-item>{{ currentPage.label }}</el-breadcrumb-item>
+        </el-breadcrumb>
         <div class="topbar-right">
           <el-tag v-if="store.meta?.llm.configured" size="small" effect="dark" class="model-tag">
             {{ store.modelName }}
@@ -78,91 +111,88 @@ async function onRun(): Promise<void> {
             {{ store.pipelineRunning ? '分析中…' : '运行流水线' }}
           </el-button>
         </div>
-      </header>
-      <main class="main-area">
+      </el-header>
+
+      <el-main class="main-area">
         <router-view />
-      </main>
-    </div>
-  </div>
+      </el-main>
+    </el-container>
+  </el-container>
 </template>
 
 <style scoped lang="scss">
-.shell { display: flex; min-height: 100vh; }
+.shell { min-height: 100vh; }
 
 .sidebar {
-  width: 216px;
-  flex-shrink: 0;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
   position: sticky;
   top: 0;
   height: 100vh;
+  display: flex;
+  flex-direction: column;
   transition: width .18s ease;
-  &.collapsed { width: 64px; }
+  &.collapsed { width: 64px !important; }
+
+  :deep(.el-menu) {
+    border-right: none;
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    .el-menu-item {
+      height: 42px;
+      line-height: 42px;
+      border-radius: 8px;
+      margin-bottom: 2px;
+      &.is-active {
+        background: color-mix(in srgb, var(--accent) 16%, transparent);
+        font-weight: 600;
+      }
+    }
+    .el-menu-item-group__title {
+      padding: 12px 12px 4px;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: .5px;
+    }
+  }
+  &.collapsed :deep(.el-menu-item-group__title) { padding: 8px 0 0; height: 6px; }
 }
 
 .brand {
   display: flex; align-items: center; gap: 10px;
-  padding: 18px 16px 16px;
+  padding: 16px 16px 14px;
   border-bottom: 1px solid var(--border);
   .brand-name { font-size: 16px; font-weight: 700; letter-spacing: .3px; }
   .brand-sub { font-size: 11px; color: var(--muted); }
 }
 
-.menu {
-  flex: 1;
-  padding: 10px 8px;
-  display: flex; flex-direction: column; gap: 2px;
-  overflow-y: auto;
-}
-
-.menu-item {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 13.5px;
-  white-space: nowrap;
-  transition: background .12s, color .12s;
-  &:hover { background: var(--panel-2); color: var(--text); }
-  &.active {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    color: var(--accent);
-    font-weight: 600;
-  }
-}
-
 .sidebar-foot {
-  padding: 10px 12px;
+  padding: 10px 14px;
   border-top: 1px solid var(--border);
-  .collapse-btn {
-    display: flex; align-items: center; gap: 8px;
-    background: none; border: none; color: var(--muted);
-    font-size: 12px; cursor: pointer; padding: 6px 4px; width: 100%;
-    &:hover { color: var(--text); }
-  }
-  .ver { font-size: 11px; color: var(--muted); margin-top: 4px; padding-left: 4px; }
+  .ver { font-size: 11px; color: var(--muted); }
 }
 
-.shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.shell-main { min-width: 0; }
 
 .topbar {
-  height: 56px;
-  display: flex; align-items: center;
-  padding: 0 24px;
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 20px;
   background: var(--sidebar);
   border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 20;
-  .page-title { font-size: 16px; font-weight: 600; }
+  .collapse-btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 6px;
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    &:hover { background: var(--panel-2); color: var(--text); }
+  }
+  .crumb { font-size: 13px; }
   .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 }
 
 .main-area {
-  flex: 1;
-  padding: 20px 24px 32px;
+  padding: 18px 22px 32px;
   max-width: 1440px;
   width: 100%;
   margin: 0 auto;
