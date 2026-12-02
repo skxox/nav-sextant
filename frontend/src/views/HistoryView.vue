@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/client'
 import type { ExecutionStats, ExecutionRecord, FundInfo, RiskCheck, SignalHistoryItem, SlippageReport } from '@/api/types'
+import { actionTag } from '@/utils/ui'
 
 interface HistoryRow extends SignalHistoryItem {
   reasons: string[]
@@ -78,11 +79,6 @@ const slipMap = computed(() => new Map((slip.value?.records ?? []).map((r) => [r
 const fmtSlip = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`
 const fmtRatePct = (v: number | null): string => (v === null ? '—' : `${(v * 100).toFixed(0)}%`)
 
-const ACTION_TAG: Record<string, { label: string; type: 'danger' | 'success' | 'info' }> = {
-  BUY: { label: '买入', type: 'danger' },
-  SELL: { label: '卖出', type: 'success' },
-  SKIP: { label: '跳过', type: 'info' },
-}
 </script>
 
 <template>
@@ -100,8 +96,8 @@ const ACTION_TAG: Record<string, { label: string; type: 'danger' | 'success' | '
         <el-table-column prop="trade_date" label="日期" width="110" />
         <el-table-column label="信号" width="80">
           <template #default="{ row }">
-            <el-tag :type="row.action === 'BUY' ? 'danger' : row.action === 'SELL' ? 'success' : 'warning'"
-                    effect="dark" size="small">{{ row.action }}</el-tag>
+            <el-tag :type="actionTag(row.action).tagType"
+                    effect="dark" size="small">{{ actionTag(row.action).label }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="综合分" width="90">
@@ -150,7 +146,7 @@ const ACTION_TAG: Record<string, { label: string; type: 'danger' | 'success' | '
         </el-table-column>
         <el-table-column label="操作" width="70">
           <template #default="{ row }">
-            <el-tag :type="ACTION_TAG[row.action]?.type" effect="dark" size="small">{{ ACTION_TAG[row.action]?.label }}</el-tag>
+            <el-tag :type="actionTag(row.action).tagType" effect="dark" size="small">{{ actionTag(row.action).label }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="对应信号" width="140">

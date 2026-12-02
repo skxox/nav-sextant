@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { actionTag } from '@/utils/ui'
 import { usePanelStore, AGENT_LABELS } from '@/stores/panel'
 import type { AgentName, SignalAction, DebateResult, ExecutionRecord } from '@/api/types'
 
@@ -21,8 +22,8 @@ const guardReasons = computed(() =>
     <div class="row">
       <span class="name">{{ signal.fund_name }}</span>
       <span class="code text-muted">{{ signal.fund_code }}</span>
-      <el-tag :type="signal.action === 'BUY' ? 'danger' : signal.action === 'SELL' ? 'success' : 'warning'" effect="dark" size="small">
-        {{ { BUY: '买入', SELL: '卖出', HOLD: '持有' }[signal.action] }}
+      <el-tag :type="actionTag(signal.action).tagType" effect="dark" size="small">
+        {{ actionTag(signal.action).label }}
       </el-tag>
       <span class="score" :class="scoreClass">{{ signal.composite_score.toFixed(3) }}</span>
     </div>

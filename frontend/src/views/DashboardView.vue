@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
 import { usePanelStore } from '@/stores/panel'
+import { actionTag } from '@/utils/ui'
 import { useChart } from '@/composables/useChart'
 import type { Overview, LedgerResponse, RuntimeStatus, TodoResponse, IntradayDecision } from '@/api/types'
 import type { EChartsOption } from 'echarts'
@@ -16,12 +17,6 @@ const runtime = ref<RuntimeStatus | null>(null)
 const todo = ref<TodoResponse | null>(null)
 const intraday = ref<IntradayDecision | null>(null)
 const intradayRunning = ref(false)
-
-const INTRADAY_TAG: Record<string, { label: string; type: 'danger' | 'success' | 'warning' }> = {
-  BUY: { label: '加仓', type: 'danger' },
-  SELL: { label: '减仓', type: 'success' },
-  HOLD: { label: '观望', type: 'warning' },
-}
 
 async function loadIntraday(): Promise<void> {
   intraday.value = await api.intraday().catch(() => null)
@@ -138,8 +133,8 @@ onMounted(async () => {
         </div>
         <template v-if="intraday?.rows.length">
           <div v-for="row in intraday.rows" :key="row.fund_code" class="intraday-row">
-            <el-tag :type="INTRADAY_TAG[row.action]?.type" effect="dark" size="small">
-              {{ INTRADAY_TAG[row.action]?.label ?? row.action }}
+            <el-tag :type="actionTag(row.action).tagType" effect="dark" size="small">
+              {{ actionTag(row.action).label }}
             </el-tag>
             <span class="todo-name">{{ row.fund_name }}</span>
             <span class="text-muted" style="font-size: 12px">
@@ -163,7 +158,7 @@ onMounted(async () => {
                 style="margin-bottom: 12px" />
       <template v-if="todo.open.length">
         <div v-for="o in todo.open" :key="o.item.fund_code" class="todo-row">
-          <el-tag :type="o.item.action === 'BUY' ? 'danger' : 'success'" effect="dark" size="small">
+          <el-tag :type="actionTag(o.item.action).tagType" effect="dark" size="small">
             {{ o.item.verb_label }}
           </el-tag>
           <span class="todo-name">{{ o.item.fund_name }}</span>
@@ -248,9 +243,9 @@ onMounted(async () => {
         <div v-if="store.signals.length" class="sig-list">
           <div v-for="s in store.signals" :key="s.fund_code" class="sig-row" @click="router.push('/signals')">
             <span class="sig-name">{{ s.fund_name }}</span>
-            <el-tag :type="s.action === 'BUY' ? 'danger' : s.action === 'SELL' ? 'success' : 'warning'"
+            <el-tag :type="actionTag(s.action).tagType"
                     size="small" effect="dark">
-              {{ { BUY: '买入', SELL: '卖出', HOLD: '持有' }[s.action] }}
+              {{ actionTag(s.action).label }}
             </el-tag>
             <span :class="s.composite_score >= 0 ? 'text-pos' : 'text-neg'" style="margin-left: auto">
               {{ s.composite_score.toFixed(3) }}

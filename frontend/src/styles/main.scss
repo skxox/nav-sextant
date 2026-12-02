@@ -1,4 +1,12 @@
 // 暗色设计系统（SCSS）—— 全站唯一颜色来源，组件一律引用 CSS 变量
+//
+// —— UI 组件规范（语义层单一来源见 utils/ui.ts）——
+// · 动作标签：el-tag effect="dark" size 自适应，type/文案用 actionTag(action)
+//   （买=danger 红 / 卖=success 绿 / 观望=warning 黄 / 跳过=info 灰）
+// · 状态标签：effect="plain"（已确认=success / 待确认=info）
+// · 按钮：表格行内 size="small"、页面级默认尺寸；主操作 type=primary、
+//   危险操作 type=danger + text + 二次确认
+// · 图表买卖点：箭头=正式信号、菱形=人工交易，红涨绿跌与 --buy/--sell 同源
 $bg: #0b0e14;          // 页面底色
 $sidebar: #0e1219;     // 侧边栏
 $panel: #131822;       // 卡片
@@ -87,6 +95,9 @@ body {
 // 表格：13px 正文 + 表头弱化，数字继承等宽
 .el-table { font-size: 13px;
   .el-table__header th { font-weight: 500; color: var(--muted); } }
+
+// 标签全局统一尺寸/字体（size 属性不再产生视觉差异）
+.el-tag { height: 22px; padding: 0 8px; font-size: 12px; border-radius: 4px; }
 
 // 数字涨跌
 .text-pos { color: var(--buy); font-weight: 600; }

@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
 import { api } from '@/api/client'
 import { usePanelStore } from '@/stores/panel'
+import { actionTag } from '@/utils/ui'
 import type { ImportResult } from '@/api/types'
 
 const store = usePanelStore()
@@ -108,8 +109,8 @@ function beforeUpload(file: File): boolean {
           <el-table-column prop="exec_date" label="成交日" width="110" />
           <el-table-column label="方向" width="80">
             <template #default="{ row }">
-              <el-tag :type="row.action === 'BUY' ? 'danger' : 'success'" effect="dark" size="small">
-                {{ row.action === 'BUY' ? '买入' : '卖出' }}
+              <el-tag :type="actionTag(row.action).tagType" effect="dark" size="small">
+                {{ actionTag(row.action).label }}
               </el-tag>
             </template>
           </el-table-column>
