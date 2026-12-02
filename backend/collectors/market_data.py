@@ -178,6 +178,26 @@ def _fetch_danjuan_valuation(index_code: str) -> pd.DataFrame:
     }])
 
 
+def fetch_cls_telegraph(max_items: int = 20) -> pd.DataFrame:
+    """财联社电报（权威实时财经快讯）。返回列: published, title, content, source"""
+    try:
+        import akshare as ak
+        df = ak.stock_info_global_cls()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("财联社电报采集失败: %s", e)
+        return pd.DataFrame(columns=["published", "title", "content", "source"])
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["published", "title", "content", "source"])
+    df = df.rename(columns={"发布日期": "d", "发布时间": "t", "标题": "title", "内容": "content"})
+    if "title" not in df.columns:
+        return pd.DataFrame(columns=["published", "title", "content", "source"])
+    df["published"] = pd.to_datetime(df.get("d", "").astype(str) + " " + df.get("t", "").astype(str),
+                                     errors="coerce").dt.strftime("%Y-%m-%d %H:%M")
+    df["source"] = "财联社"
+    df = df.dropna(subset=["title"]).head(max_items)
+    return df[["published", "title", "content", "source"]]
+
+
 def fetch_market_news(keyword: str = "股市", max_items: int = 20) -> pd.DataFrame:
     """东财个股/关键词新闻。返回列: published, title, content, source"""
     try:

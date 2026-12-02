@@ -14,7 +14,7 @@ const actionable = computed(() => props.signal.action !== 'HOLD')
 // 守卫/编排层的决策理由（Agent 摘要已单列，这里只显示 [xxx] 标记行）
 const guardReasons = computed(() =>
   (props.signal.reasons ?? []).filter((r: string) =>
-    /^\[(whipsaw|min_trade|data_guard|extreme|orchestrator|ic)\]/.test(r)))
+    /^\[(whipsaw|min_trade|data_guard|extreme|regime|orchestrator|ic)\]/.test(r)))
 </script>
 
 <template>

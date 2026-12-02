@@ -22,11 +22,12 @@ from ..agents.sentiment import SentimentAgent
 from ..agents.technical import TechnicalAgent
 from ..agents.valuation_agent import ValuationAgent
 from ..collectors.fund_data import fetch_fund_holdings, fetch_fund_nav
-from ..collectors.market_data import fetch_index_ohlcv, fetch_index_valuation, fetch_market_news
+from ..collectors.market_data import fetch_cls_telegraph, fetch_index_ohlcv, fetch_index_valuation, fetch_market_news
 from ..collectors.trading_calendar import is_trading_day, last_trading_day
 from ..config import AppConfig, FundSpec
 from ..contracts import SignalModel, RiskCheckModel, AgentOutputModel, DebateResultModel
 from ..db import Database
+from ..factors.market_regime import apply_regime_modifier, compute_regime
 from ..factors.momentum import compute_momentum
 from ..factors.nav_estimate import estimate_nav
 from ..factors.valuation import compute_valuation
@@ -121,9 +122,11 @@ class Pipeline:
                 ])
 
         news_df = fetch_market_news("股市")
-        if not news_df.empty:
+        frames = [df for df in (news_df, fetch_cls_telegraph()) if not df.empty]
+        if frames:
+            merged = pd.concat(frames).drop_duplicates(subset=["title"])
             self.db.insert_news([
-                (r.published, r.title, r.content, r.source) for r in news_df.itertuples()
+                (r.published, r.title, r.content, r.source) for r in merged.itertuples()
             ])
         return nav_frames
 
@@ -144,7 +147,8 @@ class Pipeline:
         return outputs
 
     def _build_context(self, fund: FundSpec, news: list[dict],
-                       index_change_override: float | None = None) -> AnalysisContext:
+                       index_change_override: float | None = None
+                       ) -> tuple[AnalysisContext, pd.DataFrame, object, pd.DataFrame]:
         nav_rows = self.db.get_nav_history(fund.code)
         nav_history = pd.DataFrame([{"trade_date": r["trade_date"], "nav": r["nav"]} for r in nav_rows])
         holdings_rows = self.db.query(
@@ -176,13 +180,13 @@ class Pipeline:
             momentum=momentum, valuation=valuation, news=news,
             index_change_pct=live,
             index_valuation_df=index_val,
-        ), nav_history, nav_est
+        ), nav_history, nav_est, index_close
 
     # ---------- 单基金分析 ----------
     def analyze_fund(self, fund: FundSpec, trade_date: str, news: list[dict],
                      index_change_override: float | None = None,
                      save_mode: str = "signals") -> SignalModel:
-        ctx, nav_history, nav_est = self._build_context(fund, news, index_change_override)
+        ctx, nav_history, nav_est, index_close = self._build_context(fund, news, index_change_override)
         outputs = self._run_agents(ctx)
 
         # 因子 IC 检验驱动的权重调整（默认关闭；检验复用生产同款因子函数）
@@ -202,6 +206,15 @@ class Pipeline:
 
         signal = synthesize(fund.code, fund.name, trade_date, outputs, self.config.settings,
                             ic_adjustments=ic_adjustments)
+
+        # 市场状态保守修正（熊市收紧买入阈值、压缩目标仓位；牛市/震荡不干预）
+        regime = compute_regime(index_close)
+        if regime.state != "unknown":
+            signal.action, signal.target_position, _, regime_note = apply_regime_modifier(
+                signal.action, signal.target_position,
+                self.config.settings.thresholds.buy, signal.composite_score, regime)
+            if regime_note:
+                signal.reasons.append(regime_note)
 
         # Bull/Bear 辩论 + 风控审核层（非 HOLD 信号触发）
         if self.llm is not None and self.config.llm.debate_enabled and signal.action != "HOLD":
