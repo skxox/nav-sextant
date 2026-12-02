@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import { usePanelStore } from '@/stores/panel'
 import type { ExecutionStats, ExecutionRecord, FundInfo, RiskCheck, SignalHistoryItem, SlippageReport } from '@/api/types'
 import { actionTag } from '@/utils/ui'
 
@@ -11,6 +13,8 @@ interface HistoryRow extends SignalHistoryItem {
   risk_passed: boolean
 }
 
+const router = useRouter()
+const store = usePanelStore()
 const funds = ref<FundInfo[]>([])
 const fundCode = ref<string>('')
 const rows = ref<SignalHistoryItem[]>([])
@@ -142,7 +146,11 @@ const fmtRatePct = (v: number | null): string => (v === null ? '—' : `${(v * 1
       <el-table v-else :data="execRows" size="small" stripe>
         <el-table-column prop="exec_date" label="执行日" width="100" />
         <el-table-column label="基金" min-width="150">
-          <template #default="{ row }">{{ row.fund_name }}<span class="code text-muted"> {{ row.fund_code }}</span></template>
+          <template #default="{ row }">
+            <span class="drill" @click="store.selectedFund = row.fund_code; router.push('/holdings')">
+              {{ row.fund_name }}<span class="code text-muted"> {{ row.fund_code }}</span>
+            </span>
+          </template>
         </el-table-column>
         <el-table-column label="操作" width="70">
           <template #default="{ row }">
@@ -245,4 +253,5 @@ const fmtRatePct = (v: number | null): string => (v === null ? '—' : `${(v * 1
 .no-text { color: var(--buy); font-weight: 600; }
 .reasons { font-size: 12px; color: var(--muted); line-height: 1.6; }
 .code { font-size: 11px; }
+.drill { cursor: pointer; &:hover { color: var(--accent); text-decoration: underline; } }
 </style>

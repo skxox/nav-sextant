@@ -157,7 +157,8 @@ onMounted(async () => {
                 :title="`最新信号为 ${todo.stale_lag_days} 个交易日前（${todo.signal_date}）——调度或数据可能中断`"
                 style="margin-bottom: 12px" />
       <template v-if="todo.open.length">
-        <div v-for="o in todo.open" :key="o.item.fund_code" class="todo-row">
+        <div v-for="o in todo.open" :key="o.item.fund_code" class="todo-row"
+             style="cursor: pointer" @click="store.selectedFund = o.item.fund_code; router.push('/holdings')">
           <el-tag :type="actionTag(o.item.action).tagType" effect="dark" size="small">
             {{ o.item.verb_label }}
           </el-tag>

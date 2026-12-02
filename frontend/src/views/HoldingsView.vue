@@ -9,6 +9,7 @@ import KlineChart from '@/components/KlineChart.vue'
 import PerformanceChart from '@/components/PerformanceChart.vue'
 import ProfitChart from '@/components/ProfitChart.vue'
 import SectorChart from '@/components/SectorChart.vue'
+import StockDialog from '@/components/StockDialog.vue'
 import PositionManager from '@/components/PositionManager.vue'
 import LedgerPanel from '@/components/LedgerPanel.vue'
 import type { AccountReport, FundCode, HoldingItem, PenetrateInfo } from '@/api/types'
@@ -78,6 +79,15 @@ const weightOption = computed<EChartsOption | null>(() => {
 })
 
 useChart(weightOption)
+
+// 重仓股下钻：点击行 → 个股详情弹窗
+const stockDialog = reactive({ visible: false, code: '', name: '' })
+
+function openStock(row: { stock_code: string; stock_name: string | null }): void {
+  stockDialog.code = row.stock_code
+  stockDialog.name = row.stock_name || ''
+  stockDialog.visible = true
+}
 
 const peTrend = computed(() => {
   const p = penetrate.value?.index.pe_percentile
@@ -200,16 +210,21 @@ onMounted(() => {
             </template>
           </div>
         </template>
-        <el-table v-loading="loadingPen" :data="holdings" size="small" max-height="300">
-          <el-table-column prop="stock_code" label="代码" width="100" />
-          <el-table-column prop="stock_name" label="重仓股" min-width="140" />
+        <el-table v-loading="loadingPen" :data="holdings" size="small" max-height="300"
+                  :row-style="{ cursor: 'pointer' }" @row-click="openStock">
+          <el-table-column prop="stock_code" label="代码" width="100">
+            <template #default="{ row }"><span class="drill">{{ row.stock_code }}</span></template>
+          </el-table-column>
+          <el-table-column prop="stock_name" label="重仓股 ↓" min-width="140">
+            <template #default="{ row }"><span class="drill">{{ row.stock_name }}</span></template>
+          </el-table-column>
           <el-table-column prop="weight" label="占净值比" width="110" align="right">
             <template #default="{ row }">{{ row.weight.toFixed(2) }}%</template>
           </el-table-column>
         </el-table>
         <div v-if="holdings[0]" class="text-muted" style="font-size: 12px; margin-top: 6px">
           {{ holdings[0].report_date }} 期前十大重仓 · 合计占比
-          {{ holdings.reduce((s, h) => s + h.weight, 0).toFixed(1) }}%
+          {{ holdings.reduce((s, h) => s + h.weight, 0).toFixed(1) }}% · 点击行查看个股行情走势
         </div>
       </el-card>
 
@@ -341,6 +356,9 @@ onMounted(() => {
         </template>
       </el-dialog>
     </div>
+
+    <StockDialog v-model="stockDialog.visible" :code="stockDialog.code"
+                 :fallback-name="stockDialog.name" />
   </div>
 </template>
 
@@ -362,5 +380,6 @@ onMounted(() => {
 .acc-totals { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted);
   b { color: var(--text); margin-left: 2px; } }
 .acc-link { cursor: pointer; &:hover { color: var(--accent); } }
+.drill { cursor: pointer; &:hover { color: var(--accent); text-decoration: underline; } }
 .acc-sub { font-size: 11px; margin: 10px 0 6px; }
 </style>

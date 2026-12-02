@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import { usePanelStore } from '@/stores/panel'
 import type { FundInfo, SignalReviewReport, ReviewHorizonStat, ShuffleTestReport, AgentScorecard, AgentStat, ICABReport, EstimateEvalReport, FactorHealthReport, CalibrationReport } from '@/api/types'
 import { useChart } from '@/composables/useChart'
 import { ACCENT, UP_COLOR, DOWN_COLOR, axisLabelStyle, axisLineStyle, splitLineStyle } from '@/utils/chartTheme'
 import type { EChartsOption } from 'echarts'
 
+const router = useRouter()
+const store = usePanelStore()
 const funds = ref<FundInfo[]>([])
 const fundCode = ref<string>('') // 空 = 全部基金合并
 const report = ref<SignalReviewReport | null>(null)
@@ -353,7 +357,9 @@ function factorStatusType(s: string): 'success' | 'warning' | 'danger' | 'info' 
         <el-table :data="report.by_fund" size="small" stripe>
           <el-table-column label="基金" min-width="160">
             <template #default="{ row }">
-              {{ row.fund_name }} <span class="sub">({{ row.fund_code }})</span>
+              <span class="drill" @click="store.selectedFund = row.fund_code; router.push('/holdings')">
+                {{ row.fund_name }} <span class="sub">({{ row.fund_code }})</span>
+              </span>
             </template>
           </el-table-column>
           <el-table-column prop="evaluated" label="可评估" width="80" align="center" />
@@ -762,5 +768,6 @@ function factorStatusType(s: string): 'success' | 'warning' | 'danger' | 'info' 
 .chart { height: 280px; }
 :deep(.composite-row) { background: color-mix(in srgb, var(--accent) 8%, transparent) !important; }
 .sub { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.drill { cursor: pointer; &:hover { color: var(--accent); text-decoration: underline; } }
 .acc-good { color: var(--accent); font-weight: 600; }
 </style>

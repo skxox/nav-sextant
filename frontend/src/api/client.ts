@@ -144,6 +144,10 @@ export const api = {
   async deletePosition(code: FundCode): Promise<void> {
     await http.delete(`/position/${code}`)
   },
+  async stockDetail(code: string, days = 120): Promise<{ code: string; name: string; price: number;
+    change_pct: number | null; rows: { trade_date: string; close: number }[] }> {
+    return (await http.get(`/stock/${code}`, { params: { days } })).data
+  },
   async penetrate(code: FundCode): Promise<PenetrateInfo> {
     return (await http.get<PenetrateInfo>(`/penetrate/${code}`)).data
   },

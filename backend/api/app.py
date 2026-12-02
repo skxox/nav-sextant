@@ -566,6 +566,45 @@ def portfolio_profit(days: int = 250):
 
 
 # ---------- 盘中估算 ----------
+# 个股详情缓存：10 分钟 TTL——弹窗重复打开/多人查看不再重复请求数据源
+# （东财行情接口对高频访问会封 IP，缓存是防误锤的第一道闸）
+_stock_cache: dict[str, tuple[float, dict]] = {}
+_STOCK_CACHE_TTL = 600
+
+
+@app.get("/api/stock/{stock_code}")
+def stock_detail(stock_code: str, days: int = 120):
+    """个股下钻详情（重仓股点击）：名称（库内季报优先）+ 日收盘序列 + 最新涨跌。"""
+    days = min(max(days, 30), 500)
+    cache_key = f"{stock_code}:{days}"
+    cached = _stock_cache.get(cache_key)
+    if cached and time.time() - cached[0] < _STOCK_CACHE_TTL:
+        return {**cached[1], "cached": True}
+    from ..collectors.stock import fetch_stock_daily, fetch_stock_name
+    name = db.query(
+        "SELECT stock_name FROM fund_holdings WHERE stock_code=? AND stock_name IS NOT NULL "
+        "ORDER BY report_date DESC LIMIT 1", (stock_code,))
+    name = name[0]["stock_name"] if name else None
+    try:
+        hist = fetch_stock_daily(stock_code, days)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"个股行情获取失败（数据源可能限流，稍后再试）：{e}")
+    if hist.empty:
+        raise HTTPException(status_code=404, detail=f"未获取到 {stock_code} 的行情数据")
+    if not name:
+        name = fetch_stock_name(stock_code)
+    rows = [dict(r) for r in hist.itertuples(index=False)]
+    price = rows[-1]["close"]
+    prev = rows[-2]["close"] if len(rows) > 1 else price
+    change_pct = round((price / prev - 1) * 100, 2) if prev else None
+    payload = {"code": stock_code, "name": name or stock_code, "price": price,
+               "change_pct": change_pct, "rows": rows}
+    if len(_stock_cache) > 64:  # 简单容量兜底
+        _stock_cache.clear()
+    _stock_cache[cache_key] = (time.time(), payload)
+    return payload
+
+
 @app.get("/api/estimate/{fund_code}")
 def intraday_estimate(fund_code: str):
     from ..collectors.intraday import estimate_intraday
@@ -966,6 +1005,11 @@ def update_settings(section: str, body: dict):
         cfg = validate_section(db, section, patch)
     except Exception as e:  # noqa: BLE001 pydantic.ValidationError 等
         raise HTTPException(status_code=400, detail=f"配置校验失败：{e}")
+    # 合并写入：patch 键覆盖旧覆盖值，未提及的键原样保留——
+    # 防止只改一个开关（如 debate_enabled）时整段其他配置被清空
+    existing = db.get_settings().get(section, {})
+    if isinstance(existing, dict):
+        patch = {**existing, **patch}
     db.set_setting(section, patch)
     if section == "scheduler":
         # 调度开关/时间即时生效：重启内置调度器（start 自查 enabled）
