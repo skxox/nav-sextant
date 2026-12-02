@@ -49,10 +49,13 @@ def test_synthesize_hold_zone():
 
 
 def test_risk_blocks_buy_over_cash_buffer():
+    """组合总仓 95% 已达现金缓冲下限 → 现金缓冲拦截（fail 边界语义）。"""
     settings = Settings()
     sig = synthesize("110022", "测试", "2026-01-01", make_outputs(), settings)
     sig.target_position = 0.5
-    result = check(sig, settings, current_position=0.6, portfolio_drawdown=-0.05)
+    result = check(sig, settings, current_position=0.2, portfolio_drawdown=-0.05,
+                   portfolio_totals={"total_position": 0.95, "sector": None,
+                                     "sector_total": None})
     assert not result.passed
     assert any(c["name"] == "现金缓冲" and not c["passed"] for c in result.checks)
 
@@ -91,13 +94,15 @@ def _sector_signal(target: float = 0.3):
 
 
 def test_sector_cap_blocks_buy_when_exceeded():
-    sig, settings = _sector_signal(0.3)   # cap 0.6：板块现仓 0.45 + 0.3 = 0.75 超限
+    """板块合计 0.7 已超上限 0.6 → 拦截并提示先减仓。"""
+    sig, settings = _sector_signal(0.3)
     result = check(sig, settings, current_position=0.2, portfolio_drawdown=None,
-                   portfolio_totals={"total_position": 0.65, "sector": "白酒",
-                                     "sector_total": 0.45})
+                   portfolio_totals={"total_position": 0.9, "sector": "白酒",
+                                     "sector_total": 0.7})
     assert not result.passed
     sector_check = next(c for c in result.checks if c["name"] == "行业集中度")
     assert not sector_check["passed"] and "白酒" in sector_check["detail"]
+    assert "先减仓" in sector_check["detail"]
 
 
 def test_sector_cap_passes_within():
@@ -135,19 +140,47 @@ def test_sell_not_blocked_by_sector_cap():
     assert not any(c["name"] == "行业集中度" for c in result.checks)
 
 
-def test_cash_buffer_uses_portfolio_total_when_provided():
-    """组合口径：单基金 0.1 + 目标 0.3 单看没超，但组合已 0.7 + 0.3 超 1−缓冲 0.9。"""
+def test_cash_buffer_clamps_to_headroom_when_actionable():
+    """组合 0.85 → 现金余量 0.05 → 允许目标 0.15（现仓 0.1 + 余量）→ clamp 可执行。"""
     sig, settings = _sector_signal(0.3)
     result = check(sig, settings, current_position=0.1, portfolio_drawdown=None,
-                   portfolio_totals={"total_position": 0.7, "sector": None,
+                   portfolio_totals={"total_position": 0.85, "sector": None,
+                                     "sector_total": None})
+    assert result.passed
+    cash = next(c for c in result.checks if c["name"] == "现金缓冲")
+    assert cash["passed"] and cash.get("clamped")
+    assert result.target_position == pytest.approx(0.15)
+
+
+def test_cash_buffer_vetoes_when_no_room():
+    """组合 0.95 超 0.9 红线 → 无加仓空间 → 拦截。"""
+    sig, settings = _sector_signal(0.3)
+    result = check(sig, settings, current_position=0.1, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.95, "sector": None,
                                      "sector_total": None})
     cash = next(c for c in result.checks if c["name"] == "现金缓冲")
-    assert not cash["passed"] and "组合总仓位 70%" in cash["detail"]
+    assert not cash["passed"] and "先减仓" in cash["detail"]
+    assert not result.passed
 
 
-def test_cash_buffer_falls_back_to_single_fund_without_totals():
-    """兼容旧调用：无组合口径时退回单基金仓位。"""
-    sig, settings = _sector_signal(0.3)
-    result = check(sig, settings, current_position=0.7, portfolio_drawdown=None)
-    cash = next(c for c in result.checks if c["name"] == "现金缓冲")
-    assert not cash["passed"] and "组合总仓位 70%" in cash["detail"]
+def test_clamp_real_scenario_baijiu_actionable():
+    """真实场景：组合 0.55 / 白酒板块 0.2 / 现仓 0.2 / 建议 0.4 →
+    单基上限 0.3 最紧 → 可执行「加仓至 30%」。"""
+    sig, settings = _sector_signal(0.4)
+    result = check(sig, settings, current_position=0.2, portfolio_drawdown=-0.03,
+                   portfolio_totals={"total_position": 0.55, "sector": "白酒",
+                                     "sector_total": 0.2})
+    assert result.passed
+    assert result.target_position == pytest.approx(0.3)
+    clamped = [c for c in result.checks if c.get("clamped")]
+    assert any("单基仓位上限" in c["name"] for c in clamped)
+    assert "限额内降仓" in result.summary
+
+
+def test_clamp_not_applied_when_within_limits():
+    sig, settings = _sector_signal(0.1)
+    result = check(sig, settings, current_position=0.05, portfolio_drawdown=None,
+                   portfolio_totals={"total_position": 0.2, "sector": None,
+                                     "sector_total": None})
+    assert result.passed and result.target_position == pytest.approx(0.1)
+    assert not any(c.get("clamped") for c in result.checks)

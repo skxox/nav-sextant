@@ -223,6 +223,9 @@ class Pipeline:
                             portfolio_totals=totals)
         if not risk_result.passed:
             signal.target_position = 0.0
+        elif risk_result.target_position is not None:
+            # 限额内降仓：风控把目标仓位压到各红线余量的最小值，建议仍可执行
+            signal.target_position = risk_result.target_position
 
         # 末端信号守卫（风控通过后依次）：极端行情保守模式（危机不接飞刀）
         # → 数据质量守门（原料不新鲜）→ 最小交易幅度 → 抖动抑制

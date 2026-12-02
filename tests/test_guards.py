@@ -486,7 +486,7 @@ def test_pipeline_data_guard_end_to_end(tmp_path, app_config, monkeypatch):
     days = _days("2026-06-01", 35)
     db = Database(app_config.db_path)
     _seed_navs(db, "110022", days[:30])          # 最新 30 天前，源中断
-    _seed_position(db, "110022", 0.5)
+    _seed_position(db, "110022", 0.2)
     monkeypatch.setattr(cal, "trade_dates", lambda: set(days))
     app_config.llm.debate_enabled = False
 
@@ -494,7 +494,7 @@ def test_pipeline_data_guard_end_to_end(tmp_path, app_config, monkeypatch):
     sig = pipe.analyze_fund(app_config.funds[0], trade_date=days[-1], news=[])
 
     assert sig.composite_score >= app_config.settings.thresholds.buy  # 原始为 BUY
-    assert sig.action == "HOLD" and abs(sig.target_position - 0.5) < 1e-9
+    assert sig.action == "HOLD" and abs(sig.target_position - 0.2) < 1e-9
     assert any(r.startswith("[data_guard]") and "滞后" in r for r in sig.reasons)
 
 
