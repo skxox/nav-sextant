@@ -4,9 +4,8 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-from backend.api.app import (
-    _import_trades, _parse_position_lines, _parse_trade_lines, import_image,
-)
+from backend.api.app import _parse_position_lines, import_image
+from backend.engine.executions import _import_trades, _parse_trade_lines
 from backend.db import Database
 
 

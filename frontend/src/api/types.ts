@@ -693,7 +693,7 @@ export interface ImportRow {
 }
 
 export interface ImportResult {
-  type?: 'positions' | 'trades'
+  type?: 'positions' | 'trades' | 'file'
   imported: (ImportRow | {
     fund_code: FundCode
     exec_date: TradeDate
@@ -706,6 +706,10 @@ export interface ImportResult {
   })[]
   skipped: string[]
   duplicates?: number
+  /** file 类型：对账单总行数与列映射 */
+  total_rows?: number
+  dividends?: number
+  columns?: Record<string, string | null>
 }
 
 export interface LLMSettings {

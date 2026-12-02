@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { UploadFilled } from '@element-plus/icons-vue'
+import { Document, UploadFilled } from '@element-plus/icons-vue'
 import { api } from '@/api/client'
 import { usePanelStore } from '@/stores/panel'
 import { actionTag } from '@/utils/ui'
@@ -10,7 +10,27 @@ import type { ImportResult } from '@/api/types'
 const store = usePanelStore()
 const textInput = ref('')
 const importing = ref(false)
+const fileImporting = ref(false)
 const result = ref<ImportResult | null>(null)
+
+async function onStatementFile(file: File): Promise<void> {
+  fileImporting.value = true
+  try {
+    result.value = await api.importStatement(file)
+    const r = result.value
+    ElMessage.success(`对账单导入：交易 ${r.imported.length} 条、分红 ${r.dividends ?? 0} 条、重复去重 ${r.duplicates ?? 0} 条`)
+    store.loadAll()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    fileImporting.value = false
+  }
+}
+
+function beforeStatementUpload(file: File): boolean {
+  void onStatementFile(file)
+  return false
+}
 
 const placeholder = `自动识别两种行——持仓 或 交易记录：
 
@@ -62,6 +82,22 @@ function beforeUpload(file: File): boolean {
   <div class="import-page">
     <el-card shadow="never">
       <template #header>
+        <div class="card-title">对账单文件导入（CSV / Excel，精度最高）</div>
+      </template>
+      <el-upload drag accept=".csv,.xlsx,.xls" :show-file-list="false"
+                 :before-upload="beforeStatementUpload" :auto-upload="false" class="drop">
+        <div v-loading="fileImporting" class="drop-inner">
+          <el-icon :size="36" color="var(--accent)"><Document /></el-icon>
+          <div class="drop-title">拖入券商 / 基金平台导出的交割单、交易记录文件（CSV / Excel）</div>
+          <div class="drop-sub text-muted">
+            列自动映射（日期/业务/金额/手续费/代码/名称），交易进决策日志、现金分红进分红表、重复自动去重
+          </div>
+        </div>
+      </el-upload>
+    </el-card>
+
+    <el-card shadow="never">
+      <template #header>
         <div class="card-title">截图导入（自动识别：持仓页 / 交易记录页）</div>
       </template>
       <el-upload drag accept="image/png,image/jpeg,image/webp" :show-file-list="false"
@@ -95,6 +131,9 @@ function beforeUpload(file: File): boolean {
           <el-tag type="success" size="small" effect="dark">{{ result.imported.length }} 条成功</el-tag>
           <el-tag v-if="result.skipped.length" type="warning" size="small" effect="plain">
             {{ result.skipped.length }} 条跳过
+          </el-tag>
+          <el-tag v-if="result.dividends" type="success" size="small" effect="plain">
+            {{ result.dividends }} 条分红登记
           </el-tag>
           <el-tag v-if="result.duplicates" type="info" size="small" effect="plain">
             {{ result.duplicates }} 条重复（已存在，自动去重）

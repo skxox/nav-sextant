@@ -112,6 +112,13 @@ export const api = {
   async importText(text: string): Promise<ImportResult> {
     return (await http.post<ImportResult>('/import/text', { text })).data
   },
+  async importStatement(file: File): Promise<ImportResult> {
+    const form = new FormData()
+    form.append('file', file)
+    return (await http.post<ImportResult>('/import/file', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })).data
+  },
   async importImage(file: File): Promise<ImportResult> {
     const form = new FormData()
     form.append('file', file)

@@ -18,6 +18,7 @@ from ..config_runtime import effective_config, ensure_settings_seeded, validate_
 from ..db import Database
 from ..engine.backtest import run_backtest
 from ..engine.pipeline import Pipeline
+from ..engine.executions import _TRADE_ACTION_MAP, _import_trades, _parse_trade_lines
 from ..engine.scheduler import DailyScheduler
 from ..logging_setup import setup_logging
 
@@ -715,81 +716,6 @@ def _upsert_imported(rows: list[dict]) -> None:
             (r["fund_code"], r["position"], r["shares"], r["cost"]))
 
 
-_TRADE_ACTION_MAP = {"买入": "BUY", "卖出": "SELL", "申购": "BUY", "赎回": "SELL",
-                     "buy": "BUY", "sell": "SELL", "分红": "BUY"}
-
-
-def _parse_trade_lines(text: str) -> tuple[list[dict], list[str]]:
-    """解析交易记录行：`代码 日期 买入|卖出|申购|赎回 金额 [手续费]`（顺序固定，分隔符空格/逗号/Tab）。
-
-    返回 (rows, skipped)；row = {fund_code, exec_date, action, amount, fee}。
-    """
-    imported, skipped = [], []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        code_m = re.search(r"\b(\d{6})\b", line)
-        date_m = re.search(r"(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?", line)
-        act_m = next((w for w in _TRADE_ACTION_MAP
-                      if re.search(w, line, re.IGNORECASE) and not re.search(f"\d{{6}}.*{w}", "x")), None)
-        act_m = next((w for w in _TRADE_ACTION_MAP if re.search(w, line, re.IGNORECASE)), None)
-        if not (code_m and date_m and act_m):
-            skipped.append(line)
-            continue
-        rest = line
-        rest = rest[:code_m.start()] + rest[code_m.end():]
-        rest = re.sub(date_m.group(0), "", rest)
-        for w in _TRADE_ACTION_MAP:
-            rest = re.sub(w, "", rest, flags=re.IGNORECASE)
-        nums = re.findall(r"\d+\.?\d*", rest)
-        if not nums:
-            skipped.append(line)
-            continue
-        try:
-            row = {"fund_code": code_m.group(1),
-                   "exec_date": f"{date_m.group(1)}-{int(date_m.group(2)):02d}-{int(date_m.group(3)):02d}",
-                   "action": _TRADE_ACTION_MAP[act_m],
-                   "amount": float(nums[0]),
-                   "fee": float(nums[1]) if len(nums) > 1 else 0.0}
-        except ValueError:
-            skipped.append(line)
-            continue
-        if row["amount"] <= 0:
-            skipped.append(line)
-            continue
-        imported.append(row)
-    return imported, skipped
-
-
-def _import_trades(db: Database, rows: list[dict]) -> tuple[list[dict], list[str], int]:
-    """交易记录写入决策日志（executions，人工操作口径）；同键重复导入自动去重。
-
-    返回 (resolved, skipped, duplicates)：resolved 含按执行日回查的净值/状态。
-    """
-    from ..engine.executions import ExecutionError, record_execution
-    resolved, skipped, duplicates = [], [], 0
-    for r in rows:
-        hit = db.query(
-            """SELECT 1 FROM executions WHERE fund_code=? AND exec_date=? AND action=?
-               AND amount=? AND signal_date IS NULL LIMIT 1""",
-            (r["fund_code"], r["exec_date"], r["action"], r["amount"]))
-        if hit:
-            duplicates += 1
-            continue
-        try:
-            rec = record_execution(db, r["fund_code"], r["exec_date"], r["action"],
-                                   amount=r["amount"], fee=r.get("fee") or 0.0,
-                                   note="截图导入")
-        except ExecutionError as e:
-            skipped.append(f"{r['fund_code']} {r['exec_date']}: {e}")
-            continue
-        resolved.append({"fund_code": r["fund_code"], "exec_date": r["exec_date"],
-                         "action": r["action"], "amount": r["amount"], "fee": r.get("fee") or 0.0,
-                         "nav": rec["nav"], "shares": rec["shares"], "status": rec["status"]})
-    return resolved, skipped, duplicates
-
-
 @app.post("/api/import/text")
 def import_text(body: ImportTextBody):
     """文本导入：自动识别两种行——持仓 `代码 仓位 [份额 成本]` 与
@@ -819,6 +745,41 @@ _OCR_PROMPT = (
     '\"amount\": 交易金额, \"fee\": 手续费(无则0)}]}\n'
     "日期必须是完整年月日；识别不全的行跳过；金额只取净申购/赎回金额。"
 )
+
+
+@app.post("/api/import/file")
+async def import_statement(file: UploadFile = File(...)):
+    """对账单文件导入（CSV/Excel，精度最高路径）：券商/基金平台导出的
+    交割单自动映射列 → 交易进决策日志、现金分红进分红表；自动去重。"""
+    raw = await file.read()
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="文件超过 10MB 限制")
+    filename = file.filename or "statement.csv"
+    if not filename.lower().endswith((".csv", ".xlsx", ".xls")):
+        raise HTTPException(status_code=400, detail="仅支持 CSV / XLSX / XLS 文件")
+    from ..engine.statement import parse_statement
+    try:
+        parsed = parse_statement(db, raw, filename)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    from ..engine.executions import _import_trades
+    from ..engine.account import record_dividend
+    resolved, skipped, duplicates = _import_trades(db, parsed["trades"]) if parsed["trades"] else ([], [], 0)
+    n_div = 0
+    for d in parsed["dividends"]:
+        try:
+            record_dividend(db, d["fund_code"], d["event_date"], "cash",
+                            cash_amount=d["cash_amount"], note="对账单导入")
+            n_div += 1
+        except Exception as e:  # noqa: BLE001
+            skipped.append(f"{d['fund_code']} {d['event_date']} 分红：{e}")
+    if not resolved and not n_div and not duplicates:
+        skipped = parsed["skipped"] + skipped
+        detail = "；".join(skipped[:3]) or "文件内容为空"
+        raise HTTPException(status_code=422, detail=f"未导入任何记录：{detail}")
+    return {"type": "file", "imported": resolved, "skipped": parsed["skipped"] + skipped,
+            "duplicates": duplicates, "dividends": n_div, "total_rows": parsed["total"],
+            "columns": parsed["columns"]}
 
 
 @app.post("/api/import/image")
