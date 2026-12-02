@@ -20,18 +20,20 @@ watch(
   () => [props.fundCode, props.days] as const,
   async ([code, days]) => {
     if (!code) return
-    let payload: { nav: NavPoint[]; history: Awaited<ReturnType<typeof api.signalHistory>> }
+    let payload: { nav: NavPoint[]; history: Awaited<ReturnType<typeof api.signalHistory>>;
+                   execs: Awaited<ReturnType<typeof api.listExecutions>>['rows'] }
     try {
       const res = await latest(() => Promise.all([
         api.navHistory(code, days ?? 250),
         api.signalHistory(code, 120),
-      ]).then(([nav, history]) => ({ nav, history })))
+        api.listExecutions(code, 200),
+      ]).then(([nav, history, exec]) => ({ nav, history, execs: exec.rows })))
       if (res.stale) return
       payload = res.value
     } catch {
       return
     }
-    const { nav, history } = payload
+    const { nav, history, execs } = payload
     data.value = nav
     if (!nav.length) { option.value = null; return }
 
@@ -60,6 +62,26 @@ watch(
           },
         }]
       })
+
+    // 人工交易记录（截图导入/手动记录，已确认净值）→ 菱形买卖点；
+    // 与正式信号同日的不再重复标注
+    const signalDates = new Set(markData.map((m) => m.coord[0]))
+    const execMarks = execs
+      .filter((x) => x.fund_code === code && x.action !== 'SKIP' && x.nav != null)
+      .filter((x) => !signalDates.has(x.exec_date))
+      .map((x) => ({
+        name: x.action as string,
+        coord: [x.exec_date, x.nav!] as [string, number],
+        value: x.action,
+        symbol: 'diamond',
+        symbolSize: 9,
+        itemStyle: { color: x.action === 'BUY' ? UP_COLOR : DOWN_COLOR },
+        label: {
+          show: true, position: x.action === 'BUY' ? ('bottom' as const) : ('top' as const),
+          fontSize: 9, color: x.action === 'BUY' ? UP_COLOR : DOWN_COLOR,
+          formatter: x.action === 'BUY' ? '买' : '卖',
+        },
+      }))
 
     option.value = {
       animation: false,
@@ -104,7 +126,7 @@ watch(
               ],
             },
           },
-          markPoint: markData.length ? { symbolSize: 12, data: markData, animation: false } : undefined,
+          markPoint: (markData.length + execMarks.length) ? { symbolSize: 12, data: [...markData, ...execMarks], animation: false } : undefined,
         },
         { name: 'MA5', type: 'line', data: ma(navs, 5), showSymbol: false,
           lineStyle: { color: MA5_COLOR, width: 1 }, emphasis: { disabled: true } },

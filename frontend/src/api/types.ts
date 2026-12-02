@@ -693,8 +693,19 @@ export interface ImportRow {
 }
 
 export interface ImportResult {
-  imported: ImportRow[]
+  type?: 'positions' | 'trades'
+  imported: (ImportRow | {
+    fund_code: FundCode
+    exec_date: TradeDate
+    action: 'BUY' | 'SELL'
+    amount: number
+    fee: number
+    nav: number | null
+    shares: number | null
+    status: 'confirmed' | 'pending'
+  })[]
   skipped: string[]
+  duplicates?: number
 }
 
 export interface LLMSettings {

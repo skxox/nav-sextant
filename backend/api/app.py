@@ -715,20 +715,109 @@ def _upsert_imported(rows: list[dict]) -> None:
             (r["fund_code"], r["position"], r["shares"], r["cost"]))
 
 
+_TRADE_ACTION_MAP = {"买入": "BUY", "卖出": "SELL", "申购": "BUY", "赎回": "SELL",
+                     "buy": "BUY", "sell": "SELL", "分红": "BUY"}
+
+
+def _parse_trade_lines(text: str) -> tuple[list[dict], list[str]]:
+    """解析交易记录行：`代码 日期 买入|卖出|申购|赎回 金额 [手续费]`（顺序固定，分隔符空格/逗号/Tab）。
+
+    返回 (rows, skipped)；row = {fund_code, exec_date, action, amount, fee}。
+    """
+    imported, skipped = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        code_m = re.search(r"\b(\d{6})\b", line)
+        date_m = re.search(r"(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?", line)
+        act_m = next((w for w in _TRADE_ACTION_MAP
+                      if re.search(w, line, re.IGNORECASE) and not re.search(f"\d{{6}}.*{w}", "x")), None)
+        act_m = next((w for w in _TRADE_ACTION_MAP if re.search(w, line, re.IGNORECASE)), None)
+        if not (code_m and date_m and act_m):
+            skipped.append(line)
+            continue
+        rest = line
+        rest = rest[:code_m.start()] + rest[code_m.end():]
+        rest = re.sub(date_m.group(0), "", rest)
+        for w in _TRADE_ACTION_MAP:
+            rest = re.sub(w, "", rest, flags=re.IGNORECASE)
+        nums = re.findall(r"\d+\.?\d*", rest)
+        if not nums:
+            skipped.append(line)
+            continue
+        try:
+            row = {"fund_code": code_m.group(1),
+                   "exec_date": f"{date_m.group(1)}-{int(date_m.group(2)):02d}-{int(date_m.group(3)):02d}",
+                   "action": _TRADE_ACTION_MAP[act_m],
+                   "amount": float(nums[0]),
+                   "fee": float(nums[1]) if len(nums) > 1 else 0.0}
+        except ValueError:
+            skipped.append(line)
+            continue
+        if row["amount"] <= 0:
+            skipped.append(line)
+            continue
+        imported.append(row)
+    return imported, skipped
+
+
+def _import_trades(db: Database, rows: list[dict]) -> tuple[list[dict], list[str], int]:
+    """交易记录写入决策日志（executions，人工操作口径）；同键重复导入自动去重。
+
+    返回 (resolved, skipped, duplicates)：resolved 含按执行日回查的净值/状态。
+    """
+    from ..engine.executions import ExecutionError, record_execution
+    resolved, skipped, duplicates = [], [], 0
+    for r in rows:
+        hit = db.query(
+            """SELECT 1 FROM executions WHERE fund_code=? AND exec_date=? AND action=?
+               AND amount=? AND signal_date IS NULL LIMIT 1""",
+            (r["fund_code"], r["exec_date"], r["action"], r["amount"]))
+        if hit:
+            duplicates += 1
+            continue
+        try:
+            rec = record_execution(db, r["fund_code"], r["exec_date"], r["action"],
+                                   amount=r["amount"], fee=r.get("fee") or 0.0,
+                                   note="截图导入")
+        except ExecutionError as e:
+            skipped.append(f"{r['fund_code']} {r['exec_date']}: {e}")
+            continue
+        resolved.append({"fund_code": r["fund_code"], "exec_date": r["exec_date"],
+                         "action": r["action"], "amount": r["amount"], "fee": r.get("fee") or 0.0,
+                         "nav": rec["nav"], "shares": rec["shares"], "status": rec["status"]})
+    return resolved, skipped, duplicates
+
+
 @app.post("/api/import/text")
 def import_text(body: ImportTextBody):
+    """文本导入：自动识别两种行——持仓 `代码 仓位 [份额 成本]` 与
+    交易 `代码 日期 买入|卖出|申购|赎回 金额 [手续费]`。"""
+    trades, trade_skipped = _parse_trade_lines(body.text)
+    if trades:
+        resolved, skipped, duplicates = _import_trades(db, trades)
+        return {"type": "trades", "imported": resolved, "skipped": skipped + trade_skipped,
+                "duplicates": duplicates}
     imported, skipped = _parse_position_lines(body.text)
     if not imported:
-        raise HTTPException(status_code=400, detail="未能解析出任何持仓行；格式示例：`110022 0.35 1200 2.85` 或 `110022 35%`")
+        raise HTTPException(status_code=400, detail=(
+            "未能解析出任何行。持仓格式：`110022 0.35 1200 2.85`；"
+            "交易格式：`110022 2026-05-10 买入 10000 [手续费]`"))
     _upsert_imported(imported)
-    return {"imported": imported, "skipped": skipped}
+    return {"type": "positions", "imported": imported, "skipped": skipped}
 
 
 _OCR_PROMPT = (
-    "你是持仓截图解析器。从图片中提取场外基金持仓信息，只输出 JSON 数组，不要输出其他文字。"
-    "每个元素形如 {\"fund_code\": \"6位基金代码\", \"position\": 仓位比例0-1, "
-    "\"shares\": 持有份额(若无则为0), \"cost\": 成本单价(若无则为0)}。"
-    "若截图中基金代码或仓位不完整，跳过该基金。"
+    "你是基金 App 截图解析器。先判断截图类型，只输出一个 JSON 对象，不要输出其他文字。\n"
+    "A 持仓页（有持仓比例/份额/成本，无成交日期）→ "
+    '{\"type\": \"positions\", \"rows\": [{\"fund_code\": \"6位代码\", '
+    '\"position\": 仓位比例0-1, \"shares\": 份额(无则0), \"cost\": 成本单价(无则0)}]}\n'
+    "B 交易/成交记录页（有日期和买入/卖出金额）→ "
+    '{\"type\": \"trades\", \"rows\": [{\"fund_code\": \"6位代码\", '
+    '\"date\": \"YYYY-MM-DD\", \"action\": \"买入|卖出\", '
+    '\"amount\": 交易金额, \"fee\": 手续费(无则0)}]}\n'
+    "日期必须是完整年月日；识别不全的行跳过；金额只取净申购/赎回金额。"
 )
 
 
@@ -754,12 +843,39 @@ async def import_image(file: UploadFile = File(...)):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"视觉模型调用失败：{e}")
     try:
-        match = re.search(r"\[.*\]", content, re.S)
-        rows = json.loads(match.group(0)) if match else []
+        match = re.search(r"\{.*\}|\[.*\]", content, re.S)
+        parsed = json.loads(match.group(0)) if match else None
     except json.JSONDecodeError:
         raise HTTPException(status_code=502, detail=f"视觉模型输出无法解析为 JSON：{content[:200]}")
-    valid, skipped = [], []
-    for r in rows:
+    if isinstance(parsed, list):  # 兼容旧版仅持仓数组的输出
+        parsed = {"type": "positions", "rows": parsed}
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("rows"), list):
+        raise HTTPException(status_code=502, detail=f"视觉模型输出缺少 rows：{content[:200]}")
+
+    skipped = [json.dumps(r, ensure_ascii=False) for r in parsed["rows"]
+               if not isinstance(r, dict) or not re.fullmatch(r"\d{6}", str(r.get("fund_code", "")))]
+
+    if parsed.get("type") == "trades":
+        rows = []
+        for r in parsed["rows"]:
+            if isinstance(r, dict) and re.fullmatch(r"\d{6}", str(r.get("fund_code", ""))):
+                action = _TRADE_ACTION_MAP.get(str(r.get("action", "")).strip().lower()) or \
+                    _TRADE_ACTION_MAP.get(str(r.get("action", "")).strip())
+                date_raw = str(r.get("date", "")).replace("/", "-")
+                if action and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_raw):
+                    rows.append({"fund_code": str(r["fund_code"]), "exec_date": date_raw,
+                                 "action": action, "amount": float(r.get("amount") or 0),
+                                 "fee": float(r.get("fee") or 0)})
+                    continue
+            skipped.append(json.dumps(r, ensure_ascii=False))
+        if not rows:
+            raise HTTPException(status_code=422, detail="截图中未识别出有效交易记录（需 6 位代码 + 完整日期 + 买入/卖出 + 金额）")
+        resolved, skipped2, duplicates = _import_trades(db, rows)
+        return {"type": "trades", "imported": resolved, "skipped": skipped + skipped2,
+                "duplicates": duplicates}
+
+    valid = []
+    for r in parsed["rows"]:
         if isinstance(r, dict) and re.fullmatch(r"\d{6}", str(r.get("fund_code", ""))):
             valid.append({
                 "fund_code": str(r["fund_code"]),
@@ -767,12 +883,10 @@ async def import_image(file: UploadFile = File(...)):
                 "shares": float(r.get("shares") or 0),
                 "cost": float(r.get("cost") or 0),
             })
-        else:
-            skipped.append(json.dumps(r, ensure_ascii=False))
     if not valid:
         raise HTTPException(status_code=422, detail="截图中未识别出有效持仓（需包含 6 位基金代码与仓位）")
     _upsert_imported(valid)
-    return {"imported": valid, "skipped": skipped}
+    return {"type": "positions", "imported": valid, "skipped": skipped}
 
 
 # ---------- 触发 ----------
