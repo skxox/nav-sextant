@@ -223,7 +223,7 @@ onMounted(async () => {
       </div>
       <div class="stat-card">
         <div class="stat-label">AI 供应商</div>
-        <div class="stat-value" style="color: var(--accent); font-size: 15px; line-height: 1.5">
+        <div class="stat-value" style="color: var(--accent); font-size: 14px; line-height: 1.5">
           {{ store.modelName }}
         </div>
       </div>

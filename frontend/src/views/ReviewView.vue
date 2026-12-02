@@ -749,7 +749,7 @@ function factorStatusType(s: string): 'success' | 'warning' | 'danger' | 'info' 
 .card-title { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 
 .verdict {
-  font-size: 15px; font-weight: 600; margin-bottom: 14px; color: var(--muted);
+  font-size: 14px; font-weight: 600; margin-bottom: 14px; color: var(--muted);
   &.good { color: var(--accent); }
 }
 .stat-row { display: flex; gap: 40px; flex-wrap: wrap; }

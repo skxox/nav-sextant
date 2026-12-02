@@ -89,7 +89,7 @@ const guardReasons = computed(() =>
 .signal-card:hover { border-color: var(--accent); }
 .signal-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .row { display: flex; align-items: center; gap: 10px; }
-.name { font-weight: 600; font-size: 15px; }
+.name { font-weight: 600; font-size: 14px; }
 .code { font-size: 12px; }
 .score { margin-left: auto; font-size: 16px; }
 .meta { display: flex; gap: 16px; margin-top: 8px; font-size: 12px; color: var(--muted); }
@@ -98,7 +98,7 @@ const guardReasons = computed(() =>
 .chips { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .chip { font-size: 11px; padding: 3px 8px; border-radius: 5px; background: var(--panel-2); color: var(--text); cursor: default; border: 1px solid var(--border); }
 .chip.fallback { opacity: .55; }
-.chip .conf { font-style: normal; color: var(--muted); font-size: 10px; margin-left: 2px; }
+.chip .conf { font-style: normal; color: var(--muted); font-size: 11px; margin-left: 2px; }
 .exec-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .exec-detail { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.8; }

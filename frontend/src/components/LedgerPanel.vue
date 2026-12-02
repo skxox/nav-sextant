@@ -131,10 +131,10 @@ const totalDailyPct = computed<number | null>(() => {
 .fund-cell { display: flex; flex-direction: column; line-height: 1.3; }
 .fund-name { font-size: 13px; font-weight: 500; }
 .fund-code { font-size: 11px; color: var(--muted); }
-.sub { font-size: 10px; }
+.sub { font-size: 11px; }
 .est-flag {
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   padding: 0 3px;
   margin-left: 2px;
   border: 1px solid var(--muted);

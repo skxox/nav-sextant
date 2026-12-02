@@ -378,3 +378,25 @@ onMounted(load)
     </el-tabs>
   </div>
 </template>
+<style scoped lang="scss">
+/* 排版：宽松两列栅格 + 分组呼吸感（替代丢失的旧样式，间距全面放宽） */
+.settings { display: flex; flex-direction: column; gap: 20px; }
+.hint { border-radius: 10px; }
+
+.settings-tabs :deep(.el-tabs__item) { font-size: 14px; height: 42px; }
+.settings-tabs :deep(.el-tabs__nav-wrap::after) { height: 1px; }
+
+.grid3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+.grid4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+.field { display: flex; flex-direction: column; gap: 7px; min-width: 0;
+  label { font-size: 12px; color: var(--muted); display: flex; align-items: center;
+          line-height: 1.5; } }
+.row-actions { display: flex; align-items: center; gap: 14px; margin-top: 20px;
+  padding-top: 16px; border-top: 1px solid var(--border); flex-wrap: wrap;
+  .el-button--primary { margin-left: auto; } }
+.add-fund { display: flex; gap: 10px; margin-top: 16px; padding-top: 16px;
+  border-top: 1px dashed var(--border); align-items: center; flex-wrap: wrap; }
+
+@media (min-width: 1500px) { .grid3, .grid4 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .grid3, .grid4 { grid-template-columns: 1fr; } }
+</style>
