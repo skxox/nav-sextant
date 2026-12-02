@@ -162,8 +162,8 @@ onMounted(loadExecutions)
 </template>
 
 <style scoped lang="scss">
-.signals { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; }
-@media (max-width: 1020px) { .signals { grid-template-columns: 1fr; } }
+.signals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 34%); gap: 16px; }
+@media (max-width: 1200px) { .signals { grid-template-columns: 1fr; } }
 .left-col, .right-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .signal-list { display: flex; flex-direction: column; gap: 12px; }
 </style>

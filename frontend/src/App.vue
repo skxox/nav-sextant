@@ -192,9 +192,7 @@ async function onRun(): Promise<void> {
 }
 
 .main-area {
-  padding: 18px 22px 32px;
-  max-width: 1440px;
+  padding: clamp(14px, 1.6vw, 26px) clamp(16px, 2vw, 32px) 36px;
   width: 100%;
-  margin: 0 auto;
 }
 </style>

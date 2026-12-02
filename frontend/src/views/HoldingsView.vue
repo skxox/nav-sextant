@@ -356,8 +356,8 @@ onMounted(() => {
   // 图表铺满舞台高度（K 线的双 grid 需要更多纵向空间）
   :deep(.chart-box) { height: 100%; }
 }
-.holdings { display: grid; grid-template-columns: minmax(0, 1fr) 480px; gap: 16px; }
-@media (max-width: 1020px) { .holdings { grid-template-columns: 1fr; } }
+.holdings { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr); gap: 16px; }
+@media (max-width: 1200px) { .holdings { grid-template-columns: 1fr; } }
 .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .acc-totals { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted);
   b { color: var(--text); margin-left: 2px; } }

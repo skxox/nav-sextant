@@ -172,7 +172,7 @@ function beforeUpload(file: File): boolean {
 </template>
 
 <style scoped lang="scss">
-.import-page { display: flex; flex-direction: column; gap: 16px; max-width: 860px; }
+.import-page { display: flex; flex-direction: column; gap: 16px; }
 .drop-inner { padding: 28px 0 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .drop-title { font-size: 14px; font-weight: 600; }
 .drop-sub { font-size: 12px; code { color: var(--accent); } }

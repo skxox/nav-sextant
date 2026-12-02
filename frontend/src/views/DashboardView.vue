@@ -307,14 +307,10 @@ onMounted(async () => {
 .intraday-strip { padding-bottom: 2px; }
 .intraday-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .intraday-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
-.index-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.stat-row {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 16px;
-  @media (max-width: 1100px) { grid-template-columns: repeat(3, 1fr); }
-}
-.chart-row, .bottom-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.index-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+.chart-row, .bottom-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .chart-row, .bottom-row { grid-template-columns: 1fr; } }
 .grow { min-width: 0; }
 
 .sig-list { display: flex; flex-direction: column; }
