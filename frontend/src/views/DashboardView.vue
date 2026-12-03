@@ -61,6 +61,10 @@ const RUN_STATUS_LABEL: Record<string, { label: string; ok: boolean }> = {
   failed: { label: '失败', ok: false },
   skipped_non_trading_day: { label: '非交易日跳过', ok: true },
   already_done: { label: '当日已完成', ok: true },
+  intraday_ok: { label: '盘中决策成功', ok: true },
+  intraday_partial: { label: '盘中决策部分失败', ok: false },
+  already_done_intraday: { label: '盘中决策已完成', ok: true },
+  skipped_non_trading_day_intraday: { label: '非交易日跳过', ok: true },
 }
 
 const healthRows = computed(() => {
@@ -77,6 +81,7 @@ const healthRows = computed(() => {
     { name: '新闻数据最新时间', value: s.news_latest ?? '—', ok: !!s.news_latest },
     { name: '每日定时调度', value: s.scheduler_enabled ? `已启用 · ${rt?.scheduler.run_at ?? ''}` : '手动触发', ok: s.scheduler_enabled },
     { name: '下次自动运行', value: rt?.next_run ? rt.next_run.slice(5, 16) : '—', ok: !!rt?.next_run },
+    { name: '下次盘中决策', value: rt?.next_intraday_run ? rt.next_intraday_run.slice(5, 16) : '未启用', ok: !!rt?.next_intraday_run },
     { name: '最近流水线运行', value: lastLabel, ok: !!last && (RUN_STATUS_LABEL[last.status]?.ok ?? false) },
     { name: '数据备份', value: backup ? `${backup.date} · ${(backup.size_bytes / 1024).toFixed(0)}KB` : '无备份', ok: !!backup },
     { name: '信号告警推送', value: s.notifications_enabled ? '已启用' : '未配置', ok: s.notifications_enabled },

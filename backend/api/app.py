@@ -59,7 +59,7 @@ async def lifespan(app: FastAPI):
     _scheduler.shutdown()
 
 
-app = FastAPI(title="nav-sextant", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="nav-sextant", version="0.2.21", lifespan=lifespan)
 
 
 # ---------- 元信息 ----------
@@ -665,7 +665,9 @@ def runtime_status():
     last = db.last_run()
     return {
         "scheduler": {"enabled": cfg.scheduler.enabled, "run_at": cfg.scheduler.run_at,
-                      "weekdays_only": cfg.scheduler.weekdays_only},
+                      "weekdays_only": cfg.scheduler.weekdays_only,
+                      "intraday_enabled": cfg.scheduler.intraday_enabled,
+                      "intraday_run_at": cfg.scheduler.intraday_run_at},
         "next_run": _scheduler.next_run(),
         "next_intraday_run": _scheduler.next_intraday_run(),
         "notifications_active": Notifier(cfg.notifications).active,

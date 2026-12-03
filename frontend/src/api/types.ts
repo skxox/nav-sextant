@@ -672,7 +672,8 @@ export interface PipelineRunInfo {
 }
 
 export interface RuntimeStatus {
-  scheduler: { enabled: boolean; run_at: string; weekdays_only: boolean }
+  scheduler: { enabled: boolean; run_at: string; weekdays_only: boolean;
+    intraday_enabled?: boolean; intraday_run_at?: string }
   next_run: string | null
   next_intraday_run: string | null
   notifications_active: boolean
